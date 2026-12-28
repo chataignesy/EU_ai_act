@@ -154,11 +154,11 @@
       number: 9,
       title: 'Data Sensitivity & Dynamic Updating (Check all that apply)',
       question: 'Do any of these heightened risk flags apply to the data or production behavior?',
-      citation: 'AIA Art. 10(5) · DORA Art. 9 · v1.0 §7.2.5 · §28.2.3',
+      citation: 'AIA Art. 4a (via Art. 10(6)) · DORA Art. 9 · v1.0 §7.2.5 · §28.2.3',
       type: 'multi',
       options: [
         { value: 'confidential_external_api', label: 'Confidential / supervisory / customer PII sent to an external API / cloud LLM', hint: 'Escalates DORA to HIGH — mandates zero-retention, DLP & non-training clauses.' },
-        { value: 'special_category_bias', label: 'Processes special-category data solely for bias detection/correction', hint: 'Triggers AIA Art. 10(5) strict safeguards [AIR-12].' },
+        { value: 'special_category_bias', label: 'Processes special-category data solely for bias detection/correction', hint: 'Conditional permission (not obligation) under AIA Art. 4a strict safeguards [AIR-12] (live 27 Jul 2026).' },
         { value: 'dynamic_production_updates', label: 'Dynamic model updating itself automatically in production', hint: 'Triggers v1.0 §7.2.5 Tier 1 override & MRC approval (§28.2.4).' }
       ]
     }
@@ -1101,10 +1101,17 @@
         addUnique(reqIds, ['AIR-14']);
         addUnique(bridgeIds, ['bridge_2']);
       }
-      if (flags.includes('special_category_bias')) {
-        addUnique(reqIds, ['AIR-12']);
-        addUnique(dueDec2027, ['AIA Art. 10(5) special-category data safeguards for bias correction']);
-      }
+    }
+
+    if (flags.includes('special_category_bias')) {
+      addUnique(reqIds, ['AIR-12']);
+      addUnique(liveToday, ['AIA Art. 4a conditional permission & strict safeguards for special-category bias-testing data (in force 27 Jul 2026; not an obligation to process such data)']);
+      warnings.push({
+        severity: 'info',
+        title: 'Special-Category Bias Data — Conditional Permission (AIA Art. 4a)',
+        detail: 'Article 4a (cross-referenced from Art. 10(6)) permits—but does not obligate—providers and deployers of high-risk and other AI systems/models to process special-category data solely for bias detection/correction when synthetic or anonymised data is insufficient, subject to strict safeguards.',
+        citation: 'AIA Art. 4a · Art. 10(6) · [AIR-12]'
+      });
     }
 
     if (doraLevel === 'HIGH') {

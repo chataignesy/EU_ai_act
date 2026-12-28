@@ -304,3 +304,27 @@ test('B5: API keys are isolated per provider', () => {
   assert.equal(assessor.resolveClientApiKey(keys, 'openai_api'), '');
   assert.equal(assessor.resolveClientApiKey(keys, 'claude_cli'), '');
 });
+
+test('C1: AIR-12 triggers for non-high-risk AI under liveToday and no Art. 10(5) refs remain', () => {
+  const nonHr = {
+    ...g7Complete(),
+    gate_9_data_dynamic: ['confidential_external_api', 'special_category_bias']
+  };
+  const v = assessor.evaluateUseCase(nonHr, mrmData);
+  assert.ok(v.triggeredReqIds.includes('AIR-12'));
+  assert.ok(v.deadlines.liveToday.some((d) => /Art\. 4a/i.test(d)));
+  assert.ok(!v.deadlines.dueDec2027.some((d) => /10\(5\)/.test(d)));
+
+  const filesToScan = [
+    '01_v1_to_v2_policy_redline.md',
+    '02_delta_requirements_register.md',
+    '04_use_case_assessor_plan.md',
+    'assessor.js',
+    path.join('data', 'mrm_v1_to_v2_diff.json'),
+    path.join('data', 'mrm_v1_to_v2_diff.js')
+  ];
+  for (const rel of filesToScan) {
+    const content = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+    assert.doesNotMatch(content, /10\(5\)/, `Found stale 10(5) reference in ${rel}`);
+  }
+});

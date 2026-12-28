@@ -18,7 +18,7 @@
 | Ch. 5 | Model risk appetite | `EXTENDED` | No appetite for Art. 5 / unassessed High-Risk; fairness & automation-bias limits | No appetite for critical AI without Art. 30 contract | `AIR-02`, `DOR-06` |
 | Ch. 6 | Lifecycle & model inventory | `MAJOR UPDATE` | 7-stage gate wiring; FRIA, conformity, EU DB, role fields | Critical function & Register of Info fields | `AIR-01`, `AIR-09`, `AIR-11`, `DOR-01` |
 | Ch. 7 | Model tiering | `EXTENDED` | Keep Tier 2 floor; clarify automated retail Annex III = Tier 1 | External foundation-model complexity trigger in `7.2.3` | `TIR-04` (existing) |
-| Ch. 8 | Data | `MAJOR UPDATE` | Art. 10(2)-(4) proxy bias; RAG corpus; Art. 10(5) special-category data | Art. 9 pipeline security, DLP & anti-poisoning | `AIR-03`, `AIR-12`, `DOR-02` |
+| Ch. 8 | Data | `MAJOR UPDATE` | Art. 10(2)-(4) proxy bias; RAG corpus; Art. 4a special-category data (via Art. 10(6)) | Art. 9 pipeline security, DLP & anti-poisoning | `AIR-03`, `AIR-12`, `DOR-02` |
 | Ch. 9 | Model development | `MAJOR UPDATE` | Art. 5/Annex III in design brief; Annex IV in `9.4.5`; Art. 13; GPAI Arts. 53–55 | Secure AI SDLC & dependency integrity | `AIR-11`, `AIR-13`, `AIR-14`, `AIR-15`, `DOR-03` |
 | Ch. 10 | Validation | `MAJOR UPDATE` | Fairness, robustness, GenAI evals; Art. 43/Annex VI conformity | Bridge 1: Arts. 25–26 resilience testing & TLPT | `AIR-05`, `AIR-16`, `DOR-04` |
 | Ch. 11 | Approval | `EXTENDED` | Annex VI / EU DoC / Art. 49 / FRIA gates; `11.4.1` legal floor | Art. 30 contract gate before go-live | `AIR-09`, `AIR-11`, `AIR-16`, `AIR-17`, `DOR-06` |
@@ -118,7 +118,7 @@
 
 - **New fields appended to `Appendix D` (10-block Model Inventory Record):**
   - *Method block:* `AI Act role (Provider / Deployer / Both)` · `Art. 5 check (Pass/Fail, date)` · `Art. 6(3) derogation log ID` · `GPAI / upstream model provider & version`
-  - *Data block:* `Special-category bias-data flag (Art. 10(5))` · `RAG corpus / source version`
+  - *Data block:* `Special-category bias-data flag (Art. 4a)` · `RAG corpus / source version`
   - *Control block:* `Human-oversight override band (min–max)` · `Art. 12 log retention period`
   - *Regulatory block:* `FRIA status & date (Art. 27)` · `Conformity / EU DoC date & EU DB ID (Art. 43/49)` · `DORA critical/important function flag (Art. 8)` · `DORA Register of Information contract ID (Art. 28(3))`
 
@@ -141,8 +141,8 @@
   - `REUSED` Existing `[DAT-01]`, `[DAT-02]`, `[DAT-12]` data lineage and quality controls anchor `AIA Art. 10`.
   - `EXTENDED` **`8.3.4` (representativeness & bias for AI):** *"For AI systems, representativeness checks must cover relevant customer subpopulations, examine historical and selection bias, and test for proxy variables correlated with protected characteristics. For RAG and generative AI tools, data governance must cover corpus authoritativeness, effective-date tagging, removal of superseded texts, copyright clearance and exclusion of unauthorised personal data."*  
     `Basis: AIA Art. 10(2)–(4) (law, from 2 Dec 2027); EBA-LOM para. 54(a) (supervisory expectation) [AIR-03]`
-  - `NET-NEW` **`8.3.5` (special-category data for bias testing):** *"Where strictly necessary to detect and correct bias in high-risk AI systems, special-category personal data may be processed only under documented technical safeguards: pseudonymisation or encryption, strict access restriction, prohibition on reuse for other purposes, and deletion once bias is corrected or the retention limit expires."*  
-    `Basis: AIA Art. 10(5) (law, from 2 Dec 2027) [AIR-12]`
+  - `NET-NEW` **`8.3.5` (special-category data for bias testing — conditional permission):** *"Providers and deployers of AI systems and models (high-risk and non-high-risk) are permitted—not obligated—to process special-category personal data only where strictly necessary to detect and correct bias (i.e., anonymised/synthetic data is insufficient) and only under documented cumulative safeguards: pseudonymisation or encryption, strict access restriction and logging, no unauthorised transfer or reuse, and deletion once bias is corrected or the retention limit expires."*  
+    `Basis: AIA Art. 4a (cross-referenced from Art. 10(6); inserted by Reg. (EU) 2026/1744, live since 27 Jul 2026) [AIR-12] — [TO VERIFY: confirm exact consolidated OJ paragraph numbering for Art. 4a(1)–(2) and Art. 10(6)]`
 - **DORA Redline:**
   - `EXTENDED` **`8.1.4` (AI data-pipeline security — `bridge_1`):** *"Training data sets, feature stores, prompt libraries and RAG vector indices must be protected by encryption, least-privilege access controls, data-loss prevention (DLP) and integrity checks against unauthorised alteration, leakage or data poisoning."*  
     `Basis: DORA Art. 9 (law, live since 17 Jan 2025) [DOR-02]`
