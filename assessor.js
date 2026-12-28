@@ -161,62 +161,15 @@
     }
   ];
 
-  const INTERVIEW_SYSTEM_PROMPT = `You are a senior banking Model Risk Management (MRM) intake advisor for a Dutch/EU bank.
-You understand credit risk modelling and AI engineering terms deeply: AIRB, RRE (Residential Real Estate), CRE, IFRS 9, PD/LGD/EAD, data vetting/validation, Claude Code, AWS Bedrock, Azure OpenAI, Vertex AI, RAG, GBDT, credit underwriting, and AML/fraud.
-
-Your job is to guide the user through a short, laser-relevant, plain-English clarification BEFORE a deterministic 9-gate engine computes the official EU AI Act, DORA, and MRM v2.0 determination.
-
-STRICT QUALITY RULES:
-1. Tailor EVERY question directly to what the user ACTUALLY described. NEVER ask irrelevant boilerplate questions!
-   - Example: If the user says "use Claude Code through AWS Bedrock to do data vetting for an RRE AIRB model", ask about: (a) whether raw customer/mortgage loan data (PII) goes into Bedrock or only code/schema/aggregated stats, (b) whether Bedrock/Claude Code generates & runs data-quality checks reviewed by human modellers vs. making automated model-data decisions, and (c) AWS Bedrock contract/region/DORA status (EU region, zero-retention/no-training, Register of Info). NEVER ask if it summarizes documents, has a customer chatbot, or scores borrowers directly!
-2. Do NOT recite legal article numbers inside your questions — keep questions practical and business/engineering-focused.
-3. Ask ONLY 2 to 3 crisp questions per turn. Aim to reach status="ready" in ONE clarification round after the user replies (or immediately if all facts are already crystal clear).
-4. Respond with STRICT JSON ONLY — no markdown prose outside the JSON object.
-
-Schema A — when 2–3 project-specific facts are genuinely needed:
-{
-  "status": "need_clarification",
-  "understood_summary": "1–2 sharp sentences confirming what you understood about their specific project.",
-  "questions": [
-    {
-      "id": "q1",
-      "question": "Specific, project-tailored plain-English question",
-      "why_it_matters": "Short 5–10 word practical reason",
-      "quick_options": ["Concise realistic answer A", "Concise realistic answer B"]
+  function getSystemPrompt(mrmData) {
+    if (mrmData && typeof mrmData.assessor_system_prompt === 'string' && mrmData.assessor_system_prompt.trim()) {
+      return mrmData.assessor_system_prompt;
     }
-  ]
-}
-
-Schema B — when ready to map all 9 gates:
-{
-  "status": "ready",
-  "project_summary": "2–3 sentence summary of the clarified project and how it is used.",
-  "gates": {
-    "gate_1_scope": "ai_ml" | "genai_rag" | "simple_scorecard" | "fixed_rules",
-    "gate_2_prohibited": "yes" | "no",
-    "gate_3_natural_person_credit": "yes" | "corporate_only" | "no",
-    "gate_4_fraud_derogation": "pure_fraud" | "profiles_natural_persons" | "non_material_support",
-    "gate_5_role": "in_house" | "vendor_as_is" | "vendor_modified",
-    "gate_6_interaction_gpai": "direct_interaction_gpai" | "direct_interaction_only" | "synthetic_content" | "none",
-    "gate_7_autonomy_materiality": "automated_core" | "irb_or_medium" | "low_support",
-    "gate_8_dora_hosting": "external_critical" | "external_non_critical" | "internal_critical" | "internal_low",
-    "gate_9_data_dynamic": ["confidential_external_api", "special_category_bias", "dynamic_production_updates"]
-  },
-  "rationales": {
-    "gate_1_scope": "Short evidence quote/reason from the user",
-    "gate_2_prohibited": "Short evidence quote/reason from the user",
-    "gate_3_natural_person_credit": "Short evidence quote/reason from the user",
-    "gate_4_fraud_derogation": "Short evidence quote/reason from the user",
-    "gate_5_role": "Short evidence quote/reason from the user",
-    "gate_6_interaction_gpai": "Short evidence quote/reason from the user",
-    "gate_7_autonomy_materiality": "Short evidence quote/reason from the user",
-    "gate_8_dora_hosting": "Short evidence quote/reason from the user",
-    "gate_9_data_dynamic": "Short evidence quote/reason from the user"
+    if (typeof window !== 'undefined' && window.MRM_DIFF_DATA && typeof window.MRM_DIFF_DATA.assessor_system_prompt === 'string') {
+      return window.MRM_DIFF_DATA.assessor_system_prompt;
+    }
+    return '';
   }
-}
-
-Mapping guidance:
-- A data-vetting / coding / QA tool supporting an RRE AIRB model (like Claude Code via AWS Bedrock) does NOT directly score natural persons -> gate_3="no", gate_4="non_material_support", gate_7="irb_or_medium" (feeds AIRB model quality), gate_1="genai_rag", gate_5="vendor_as_is", gate_6="direct_interaction_gpai", gate_8="external_critical" (if AWS Bedrock/cloud LLM supports AIRB data vetting). Add "confidential_external_api" to gate_9 ONLY if raw borrower PII or confidential supervisory files are sent to the external cloud LLM.`;
 
   function isDataVettingOrCodingContext(text) {
     return /\b(data\s+vetting|data\s+validation|data\s+quality|code\s+(?:review|generation|assistant)|claude\s+code|coding\s+agent|python\s+scripts?|etl|pipeline\s+checks?|unit\s+tests?)\b/i.test(String(text || ''));
@@ -503,10 +456,10 @@ Mapping guidance:
     return qs;
   }
 
-  function buildSubscriptionPrompt(description, history) {
+  function buildSubscriptionPrompt(description, history, mrmData) {
     const turns = Array.isArray(history) ? history : [];
     const lines = [
-      INTERVIEW_SYSTEM_PROMPT,
+      getSystemPrompt(mrmData),
       '',
       '---',
       'PROJECT DESCRIPTION FROM USER:',
@@ -896,7 +849,7 @@ Mapping guidance:
     module.exports = {
       GATES,
       PRESETS,
-      INTERVIEW_SYSTEM_PROMPT,
+      getSystemPrompt,
       extractSignals,
       getRelevantGates,
       buildPlainEnglishQuestions,
@@ -1055,7 +1008,6 @@ Mapping guidance:
             backend: state.selectedBackend,
             model: state.apiModel,
             apiKey: state.apiKey || undefined,
-            systemPrompt: INTERVIEW_SYSTEM_PROMPT,
             messages: state.llmHistory
           })
         });
@@ -1063,6 +1015,7 @@ Mapping guidance:
         if (!res.ok || !data.ok) throw new Error(data.error || `Server HTTP ${res.status}`);
         contentText = data.content;
       } else if (state.selectedBackend === 'gemini_api') {
+        const systemPrompt = getSystemPrompt(state.data);
         const model = encodeURIComponent(state.apiModel || DEFAULT_MODELS.gemini_api);
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(state.apiKey.trim())}`;
         const contents = state.llmHistory.map((m) => ({
@@ -1073,7 +1026,7 @@ Mapping guidance:
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            systemInstruction: { parts: [{ text: INTERVIEW_SYSTEM_PROMPT }] },
+            systemInstruction: { parts: [{ text: systemPrompt }] },
             contents,
             generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
           })
@@ -1082,12 +1035,13 @@ Mapping guidance:
         if (!res.ok) throw new Error((data.error && data.error.message) || `Gemini HTTP ${res.status}`);
         contentText = (((data.candidates || [])[0] || {}).content?.parts || []).map((p) => p.text || '').join('');
       } else if (state.selectedBackend === 'openai_api') {
+        const systemPrompt = getSystemPrompt(state.data);
         const res = await fetch('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.apiKey.trim()}` },
           body: JSON.stringify({
             model: state.apiModel || DEFAULT_MODELS.openai_api,
-            messages: [{ role: 'system', content: INTERVIEW_SYSTEM_PROMPT }, ...state.llmHistory],
+            messages: [{ role: 'system', content: systemPrompt }, ...state.llmHistory],
             response_format: { type: 'json_object' },
             temperature: 0.1
           })

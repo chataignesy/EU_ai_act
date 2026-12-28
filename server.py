@@ -21,12 +21,14 @@ import pathlib
 import posixpath
 import shutil
 import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parent
+MAX_BODY_BYTES = 128 * 1024
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 ALLOWED_STATIC_FILES: dict[str, tuple[str, str]] = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -93,6 +95,15 @@ def format_transcript(messages: list[dict]) -> str:
     return "\n\n".join(lines)
 
 
+def load_system_prompt(root_dir: pathlib.Path = ROOT_DIR) -> str:
+    data_path = root_dir / "data" / "mrm_v1_to_v2_diff.json"
+    data = json.loads(data_path.read_text(encoding="utf-8"))
+    prompt = str(data.get("assessor_system_prompt", "")).strip()
+    if not prompt:
+        raise RuntimeError("assessor_system_prompt is missing from data/mrm_v1_to_v2_diff.json.")
+    return prompt
+
+
 def call_claude_cli(system_prompt: str, messages: list[dict]) -> str:
     claude_path = find_claude_cli()
     if not claude_path:
@@ -116,16 +127,17 @@ def call_claude_cli(system_prompt: str, messages: list[dict]) -> str:
         "--system-prompt",
         system_prompt,
     ]
-    proc = subprocess.run(
-        cmd,
-        input=user_input,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=90,
-        cwd=str(ROOT_DIR),
-    )
+    with tempfile.TemporaryDirectory(prefix="mrm_cli_") as tmpdir:
+        proc = subprocess.run(
+            cmd,
+            input=user_input,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=90,
+            cwd=tmpdir,
+        )
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "").strip()[:600]
         raise RuntimeError(f"Claude CLI exited with code {proc.returncode}: {err}")
@@ -160,15 +172,16 @@ def call_agy_cli(system_prompt: str, messages: list[dict]) -> str:
         "90s",
         f"-p={combined_input}",
     ]
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=100,
-        cwd=str(ROOT_DIR),
-    )
+    with tempfile.TemporaryDirectory(prefix="mrm_cli_") as tmpdir:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=100,
+            cwd=tmpdir,
+        )
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "").strip()[:600]
         raise RuntimeError(f"Antigravity CLI (`agy`) exited with code {proc.returncode}: {err}")
@@ -368,21 +381,56 @@ class AssessorHandler(BaseHTTPRequestHandler):
     def do_HEAD(self) -> None:
         self._serve_static(head_only=True)
 
+    def _is_allowed_origin(self) -> bool:
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if not origin:
+            return True
+        parsed_origin = urllib.parse.urlparse(origin)
+        if parsed_origin.scheme not in ("http", "https") or not parsed_origin.netloc:
+            return False
+        port = self.server.server_address[1]
+        allowed = self.allowed_hosts or build_allowed_hosts("127.0.0.1", port)
+        return parsed_origin.netloc.lower() in allowed
+
     def do_POST(self) -> None:
         if not self._is_allowed_host():
             self._send_json(403, {"ok": False, "error": "Forbidden Host header."})
+            return
+        if not self._is_allowed_origin():
+            self._send_json(403, {"ok": False, "error": "Cross-origin POST requests are not allowed."})
             return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path != "/api/interview":
             self._send_json(404, {"ok": False, "error": "Not found"})
             return
 
+        content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if content_type != "application/json":
+            self._send_json(415, {"ok": False, "error": "Content-Type must be application/json."})
+            return
+
+        raw_length = self.headers.get("Content-Length", "").strip()
         try:
-            length = int(self.headers.get("Content-Length", "0"))
+            length = int(raw_length) if raw_length else 0
+            if length < 0:
+                raise ValueError("negative Content-Length")
+        except ValueError:
+            self._send_json(400, {"ok": False, "error": "Invalid Content-Length header."})
+            return
+
+        if length > MAX_BODY_BYTES:
+            self._send_json(413, {"ok": False, "error": f"Request body exceeds maximum size ({MAX_BODY_BYTES} bytes)."})
+            return
+
+        try:
             raw_body = self.rfile.read(length).decode("utf-8")
             body = json.loads(raw_body) if raw_body else {}
         except Exception as exc:
             self._send_json(400, {"ok": False, "error": f"Invalid JSON request body: {exc}"})
+            return
+
+        if not isinstance(body, dict):
+            self._send_json(400, {"ok": False, "error": "JSON request body must be an object."})
             return
 
         # Support both `backend` (new unified contract) and `provider` (legacy)
@@ -402,7 +450,12 @@ class AssessorHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"ok": False, "error": f"Unsupported backend: {backend or 'none'}."})
             return
 
-        system_prompt = str(body.get("systemPrompt", "")).strip()
+        try:
+            system_prompt = load_system_prompt(self.root_dir)
+        except Exception as exc:
+            self._send_json(500, {"ok": False, "error": f"Server prompt configuration error: {exc}"})
+            return
+
         messages = body.get("messages") or []
         if not isinstance(messages, list) or not messages:
             self._send_json(400, {"ok": False, "error": "messages must be a non-empty list."})
