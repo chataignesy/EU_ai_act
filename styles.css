@@ -2866,3 +2866,92 @@ summary:focus-visible,
 }
 .open-legal-item p { margin: 0 0 4px; font-size: var(--fs-sm); color: var(--text-secondary); }
 .open-legal-meta { font-size: var(--fs-xs); color: var(--text-muted); }
+
+/* ==========================================================================
+   UIUX C1, C3, C4: Validation errors, missing guidance, resilient loading
+   ========================================================================== */
+.answer-counter {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.clarify-card-error {
+  border-color: #DC2626;
+  background: #FEF2F2;
+}
+.field-error {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: #991B1B;
+  margin-bottom: 4px;
+}
+.missing-guidance-card {
+  border: 1px dashed #64748B;
+  background: #F8FAFC;
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.missing-guidance-card h3 {
+  margin: 0 0 4px;
+  font-size: var(--fs-base);
+}
+.missing-guidance-list {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.missing-guidance-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: var(--surface);
+}
+.missing-guidance-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+.missing-guidance-why { font-size: var(--fs-sm); color: var(--text-secondary); margin-bottom: 3px; }
+.missing-guidance-owner { font-size: var(--fs-xs); color: var(--text-muted); }
+.chat-loading-col { display: flex; flex-direction: column; gap: 8px; }
+.loading-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.loading-cancel-note { font-size: var(--fs-xs); color: var(--text-muted); }
+.loading-slow-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+.error-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.tech-detail { margin-top: 8px; }
+.tech-detail summary { cursor: pointer; font-size: var(--fs-xs); font-weight: 600; }
+.tech-detail pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  background: #FFFFFF;
+  border: 1px solid #FCA5A5;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

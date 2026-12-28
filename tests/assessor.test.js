@@ -721,3 +721,32 @@ test('UIUX B3-B5: plain-English labels, zero TO VERIFY / LinkedIn in UI and data
   const mdReg = fs.readFileSync(path.join(__dirname, '..', '02_delta_requirements_register.md'), 'utf8');
   assert.doesNotMatch(mdReg, /TO VERIFY/i, 'Found TO VERIFY in 02_delta_requirements_register.md');
 });
+
+test('UIUX C1-C5: missing guidance, plain-English request errors, and no raw asterisks in messages', () => {
+  const guidance = assessor.buildMissingQuestionsGuidance(['gate_3_natural_person_credit', 'gate_8_dora_hosting']);
+  assert.equal(guidance.length, 2);
+  assert.equal(guidance[0].number, 3);
+  assert.ok(guidance[0].whyItMatters.length > 10);
+  assert.ok(guidance[0].whoCanAnswer.length > 5);
+
+  const errAbort = assessor.formatRequestError('Request aborted by user');
+  assert.match(errAbort.plainMessage, /cancelled/i);
+  assert.equal(errAbort.technicalDetail, 'Request aborted by user');
+
+  const errNet = assessor.formatRequestError('TypeError: Failed to fetch');
+  assert.match(errNet.plainMessage, /Could not reach/i);
+
+  const errRate = assessor.formatRequestError('HTTP 429 rate limit exceeded');
+  assert.match(errRate.plainMessage, /rate limit/i);
+
+  // Confirm no raw ** markdown asterisks in assistant message builders or presets
+  for (const p of assessor.PRESETS) {
+    assert.doesNotMatch(p.text, /\*\*/, `Raw ** in preset ${p.id}`);
+    assert.doesNotMatch(p.shortLabel, /\*\*/, `Raw ** in preset label ${p.id}`);
+  }
+  const assessorSrc = fs.readFileSync(path.join(__dirname, '..', 'assessor.js'), 'utf8');
+  const pushLines = assessorSrc.split(/\r?\n/).filter((l) => /messages\.push\(/.test(l) || /text:\s*`/.test(l));
+  for (const line of pushLines) {
+    assert.doesNotMatch(line, /\*\*/, `Raw ** in message line: ${line}`);
+  }
+});

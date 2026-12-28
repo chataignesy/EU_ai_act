@@ -1628,6 +1628,107 @@
     ];
   }
 
+  const MISSING_GATE_GUIDANCE = {
+    gate_1_scope: {
+      whyItMatters: 'Determines whether EU AI Act and model risk validation rules apply at all, or whether this is a fixed formula.',
+      whoCanAnswer: 'Model developer or Product owner'
+    },
+    gate_2_prohibited: {
+      whyItMatters: 'Rules out EU AI Act Article 5 banned practices before any build or procurement continues.',
+      whoCanAnswer: 'Legal / Compliance and Product owner'
+    },
+    gate_3_natural_person_credit: {
+      whyItMatters: 'Decides whether the system falls into Annex III 5(b) high-risk creditworthiness scoring for individuals.',
+      whoCanAnswer: 'Credit policy owner or Product owner'
+    },
+    gate_4_fraud_derogation: {
+      whyItMatters: 'Confirms whether the pure financial-fraud carve-out applies or whether individuals are being profiled.',
+      whoCanAnswer: 'Fraud / Risk owner with Legal'
+    },
+    gate_5_role: {
+      whyItMatters: 'Establishes whether the Bank is a Provider (heavy duties), Deployer, or faces an Article 25 role flip.',
+      whoCanAnswer: 'Procurement / Vendor manager and Legal'
+    },
+    gate_6_interaction_gpai: {
+      whyItMatters: 'Triggers live user-disclosure duties and upstream general-purpose AI documentation checks.',
+      whoCanAnswer: 'Product owner or Solution architect'
+    },
+    gate_7_autonomy_materiality: {
+      whyItMatters: 'Sets the recommended MRM tier (Tier 1–3) based on decision automation and RWEA/ECL impact.',
+      whoCanAnswer: 'Model owner or Head of Credit Risk'
+    },
+    gate_8_dora_hosting: {
+      whyItMatters: 'Determines DORA exposure, Register of Information intake, and mandatory Art. 30 vendor contract clauses.',
+      whoCanAnswer: 'IT / Cloud architect or Vendor manager (TPRM)'
+    },
+    gate_9_data_dynamic: {
+      whyItMatters: 'Checks confidential external API exposure, special-category bias data safeguards, and live self-updating overrides.',
+      whoCanAnswer: 'Data owner, DPO, or CISO'
+    }
+  };
+
+  function buildMissingQuestionsGuidance(missingGates) {
+    return (Array.isArray(missingGates) ? missingGates : []).map((gid) => {
+      const g = GATES.find((x) => x.id === gid);
+      const guide = MISSING_GATE_GUIDANCE[gid] || {
+        whyItMatters: 'Required to complete the compliance determination.',
+        whoCanAnswer: 'Product owner or Model Risk Management'
+      };
+      return {
+        gateId: gid,
+        number: g ? g.number : 0,
+        title: g ? (g.plainTitle || g.title) : gid,
+        question: g ? g.question : gid,
+        whyItMatters: guide.whyItMatters,
+        whoCanAnswer: guide.whoCanAnswer
+      };
+    });
+  }
+
+  function formatRequestError(rawMsg) {
+    const raw = String(rawMsg || 'Unknown error');
+    if (/abort|cancel/i.test(raw)) {
+      return {
+        plainMessage: 'Request cancelled. Your message is back in the box below so you can edit or resend it.',
+        technicalDetail: raw
+      };
+    }
+    if (/failed to fetch|networkerror|load failed|econnrefused/i.test(raw)) {
+      return {
+        plainMessage: 'Could not reach the assistant right now. Check your connection (or local server.py), then retry or continue offline.',
+        technicalDetail: raw
+      };
+    }
+    if (/401|403|api[_ ]?key|unauthorized|invalid.*key/i.test(raw)) {
+      return {
+        plainMessage: 'The assistant rejected the credentials or API key. Check your key in Connection settings, then retry.',
+        technicalDetail: raw
+      };
+    }
+    if (/429|rate limit|quota/i.test(raw)) {
+      return {
+        plainMessage: 'The assistant hit a rate limit or quota. Wait a moment and retry, or continue in offline mode.',
+        technicalDetail: raw
+      };
+    }
+    if (/timeout|timed out/i.test(raw)) {
+      return {
+        plainMessage: 'The assistant took too long to respond. Retry or continue in offline mode.',
+        technicalDetail: raw
+      };
+    }
+    if (/json|parse|schema/i.test(raw)) {
+      return {
+        plainMessage: 'The assistant returned a response the tool could not read. Retry or continue in offline mode.',
+        technicalDetail: raw
+      };
+    }
+    return {
+      plainMessage: 'The assistant could not complete your request. Your message is saved below so you can retry or continue offline.',
+      technicalDetail: raw
+    };
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       GATES,
@@ -1650,6 +1751,8 @@
       getVerdictCardMeta,
       formatDiffTag,
       formatBridgeLabel,
+      buildMissingQuestionsGuidance,
+      formatRequestError,
       extractSignals,
       getRelevantGates,
       buildPlainEnglishQuestions,
@@ -1686,11 +1789,18 @@
     messages: [], // [{ role: 'user' | 'assistant', text: string, questions?: [] }]
     llmHistory: [], // [{ role: 'user' | 'assistant', content: string }]
     loading: false,
+    loadingElapsedSec: 0,
+    loadingStartedAt: 0,
+    loadingTimerId: null,
+    abortController: null,
+    lastFailedText: '',
     error: '',
+    errorDetail: '',
 
     // Fallback offline guided state (only when no live backend is available)
     fallbackQuestions: [],
     fallbackSelections: {},
+    fallbackAttempted: false,
 
     projectSummary: '',
     extracted: {},
@@ -1773,15 +1883,32 @@
     return false;
   }
 
+  function clearLoadingTimer() {
+    if (state.loadingTimerId) {
+      clearInterval(state.loadingTimerId);
+      state.loadingTimerId = null;
+    }
+    state.loadingElapsedSec = 0;
+    state.loadingStartedAt = 0;
+  }
+
   function resetAll() {
+    if (state.abortController) {
+      try { state.abortController.abort(); } catch (_err) {}
+      state.abortController = null;
+    }
+    clearLoadingTimer();
     state.draftInput = '';
     state.replyInput = '';
     state.messages = [];
     state.llmHistory = [];
     state.loading = false;
+    state.lastFailedText = '';
     state.error = '';
+    state.errorDetail = '';
     state.fallbackQuestions = [];
     state.fallbackSelections = {};
+    state.fallbackAttempted = false;
     state.projectSummary = '';
     state.extracted = {};
     state.gateProvenance = {};
@@ -1839,11 +1966,29 @@
   }
 
   async function sendToLlm(userText) {
+    const isFirstTurn = state.messages.length === 0;
     state.error = '';
+    state.errorDetail = '';
+    state.lastFailedText = '';
     state.loading = true;
+    state.loadingStartedAt = Date.now();
+    state.loadingElapsedSec = 0;
+    state.abortController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const signal = state.abortController ? state.abortController.signal : undefined;
     state.messages.push({ role: 'user', text: userText });
     state.llmHistory.push({ role: 'user', content: userText });
-    state.replyInput = '';
+    if (isFirstTurn) state.draftInput = '';
+    else state.replyInput = '';
+    clearLoadingTimer();
+    state.loadingStartedAt = Date.now();
+    state.loadingTimerId = setInterval(() => {
+      if (!state.loading) return;
+      state.loadingElapsedSec = Math.floor((Date.now() - state.loadingStartedAt) / 1000);
+      const elapsedEl = document.getElementById('loading-elapsed');
+      if (elapsedEl) elapsedEl.textContent = `${state.loadingElapsedSec}s`;
+      const slowBar = document.getElementById('loading-slow-bar');
+      if (slowBar && state.loadingElapsedSec >= 10) slowBar.classList.remove('hidden');
+    }, 1000);
     render();
 
     try {
@@ -1854,6 +1999,7 @@
         const res = await fetch('/api/interview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal,
           body: JSON.stringify({
             backend: state.selectedBackend,
             model: activeModel,
@@ -1878,6 +2024,7 @@
             'Content-Type': 'application/json',
             'x-goog-api-key': activeKey
           },
+          signal,
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents,
@@ -1892,6 +2039,7 @@
         const res = await fetch('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${activeKey}` },
+          signal,
           body: JSON.stringify({
             model: activeModel || DEFAULT_MODELS.openai_api,
             messages: [{ role: 'system', content: systemPrompt }, ...state.llmHistory],
@@ -1910,9 +2058,19 @@
       if (!parsed.ok) throw new Error(parsed.error);
       applyLlmPayload(parsed.payload);
     } catch (err) {
-      state.error = err.message;
-      announceStatus('Request failed');
+      // Remove the failed turn and restore the user's text so retry never duplicates
+      if (state.messages.length && state.messages[state.messages.length - 1].role === 'user') state.messages.pop();
+      if (state.llmHistory.length && state.llmHistory[state.llmHistory.length - 1].role === 'user') state.llmHistory.pop();
+      if (isFirstTurn) state.draftInput = userText;
+      else state.replyInput = userText;
+      state.lastFailedText = userText;
+      const formatted = formatRequestError(err && err.name === 'AbortError' ? 'Request aborted by user' : (err ? err.message : 'Unknown error'));
+      state.error = formatted.plainMessage;
+      state.errorDetail = formatted.technicalDetail;
+      announceStatus(err && err.name === 'AbortError' ? 'Request cancelled' : 'Request failed');
     } finally {
+      clearLoadingTimer();
+      state.abortController = null;
       state.loading = false;
       render();
       const target = document.getElementById(state.showReport ? 'step-3-report' : 'chat-end');
@@ -1927,6 +2085,10 @@
     state.gateProvenance = prepared.gateProvenance;
     state.isPresetReport = false;
     state.activePresetLabel = '';
+    state.fallbackAttempted = false;
+    state.fallbackSelections = {};
+    state.error = '';
+    state.errorDetail = '';
     state.messages.push({ role: 'user', text });
     if (!prepared.needsClarification) {
       state.projectSummary = prepared.projectSummary;
@@ -2215,9 +2377,19 @@
         ${state.loading ? `
           <div class="chat-msg chat-msg-ai">
             <div class="chat-role">MRM Intake Advisor</div>
-            <div class="chat-bubble chat-loading">
-              <span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>
-              <span class="loading-note">Reviewing your project via ${esc(connLabel)}...</span>
+            <div class="chat-bubble chat-loading-col">
+              <div class="chat-loading">
+                <span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>
+                <span class="loading-note">Reviewing your project via ${esc(connLabel)}… <span id="loading-elapsed" class="mono">${state.loadingElapsedSec}s</span></span>
+              </div>
+              <div class="loading-actions no-print">
+                <button type="button" class="btn-secondary" id="btn-cancel-request">Cancel</button>
+                <span class="loading-cancel-note">Stops waiting here; a local CLI process already started by <code>server.py</code> may finish in the background.</span>
+              </div>
+              <div id="loading-slow-bar" class="loading-slow-bar no-print ${state.loadingElapsedSec >= 10 ? '' : 'hidden'}">
+                <span>Still waiting after 10+ seconds.</span>
+                <button type="button" class="btn-secondary" id="btn-switch-offline-midflight">Continue in offline mode</button>
+              </div>
             </div>
           </div>
         ` : ''}
@@ -2225,14 +2397,17 @@
       </div>
     ` : '';
 
+    const answeredFbCount = state.fallbackQuestions.filter((q) => Boolean(state.fallbackSelections[q.id])).length;
     const fallbackHtml = (!state.showReport && state.fallbackQuestions.length > 0) ? `
       <div class="gates-grid" style="margin-top:12px;">
         ${state.fallbackQuestions.map((q) => {
           const picked = state.fallbackSelections[q.id] || '';
+          const isUnansweredErr = state.fallbackAttempted && !picked;
           return `
-            <div class="clarify-card">
+            <div class="clarify-card ${isUnansweredErr ? 'clarify-card-error' : ''}" data-clarify-card="${esc(q.id)}">
               <div class="clarify-title">${esc(q.title)}</div>
               <div class="clarify-sub">${esc(q.subtitle)}</div>
+              ${isUnansweredErr ? '<div class="field-error" role="alert">Please choose an option (or "Don\'t know / not yet decided").</div>' : ''}
               <div class="gate-options">
                 ${q.options.map((o) => `
                   <label class="gate-option ${picked === o.id ? 'selected' : ''}">
@@ -2247,6 +2422,7 @@
       </div>
       <div class="assessor-actions" style="margin-top:10px;">
         <button type="button" class="btn-primary" id="btn-apply-fallback">See result →</button>
+        <span class="answer-counter">${answeredFbCount} of ${state.fallbackQuestions.length} answered</span>
       </div>
     ` : '';
 
@@ -2289,7 +2465,17 @@
           </div>
         ` : ''}
 
-        ${state.error ? `<div class="warn-box warn-critical" style="margin-top:12px;"><div class="warn-title">Assistant Error</div><div class="warn-detail">${esc(state.error)}</div></div>` : ''}
+        ${state.error ? `
+          <div class="warn-box warn-critical" style="margin-top:12px;" role="alert">
+            <div class="warn-title"><span><span class="warn-prefix">⛔ Critical</span>Assistant request failed</span></div>
+            <div class="warn-detail">${esc(state.error)}</div>
+            <div class="error-actions no-print">
+              ${state.lastFailedText ? '<button type="button" class="btn-secondary" id="btn-retry-send">Retry</button>' : ''}
+              <button type="button" class="btn-secondary" id="btn-switch-offline-err">Continue in offline mode</button>
+            </div>
+            ${state.errorDetail ? `<details class="tech-detail"><summary>Technical details</summary><pre class="mono">${esc(state.errorDetail)}</pre></details>` : ''}
+          </div>
+        ` : ''}
       </section>
     `;
   }
@@ -2363,7 +2549,7 @@
       return `<span class="signal-chip ${isMissing ? 'signal-miss' : 'signal-ok'}">G${g.number}: ${esc(opt ? opt.label : (val || 'Unset'))} (${esc(prov)})</span>`;
     }).join('');
 
-    const showExpanded = state.gatesExpanded || missing.length > 0;
+    const showExpanded = state.gatesExpanded;
     const expandedHtml = showExpanded ? `
       <div class="gates-grid" style="margin-top:12px;">
         ${rel.map((gid) => {
@@ -2571,20 +2757,33 @@
 
     const supportOpen = (id, def) => (isDetailsOpen(id, def) ? 'open' : '');
 
-    return `
-      <section class="card-panel assessor-card report-section" id="step-3-report">
-        <div class="assessor-card-head">
-          <div>
-            <div class="drawer-eyebrow">Stage 1 Intake &amp; Compliance Determination</div>
-            <h2 style="margin-top:2px;">Assessment Verdict</h2>
-          </div>
-          <div class="no-print"><button type="button" class="btn-primary" id="btn-print">Print / Save as PDF</button></div>
+    const allFourUndetermined = (
+      v.aiActLevel === 'UNDETERMINED' &&
+      v.aiActRole === 'UNDETERMINED' &&
+      v.doraLevel === 'UNDETERMINED' &&
+      v.mrmTier === 'UNDETERMINED'
+    );
+    const missingGuidance = buildMissingQuestionsGuidance(v.missingGates);
+    const missingGuidanceHtml = missingGuidance.length ? `
+      <div class="missing-guidance-card">
+        <h3>What we still need (${missingGuidance.length} question${missingGuidance.length === 1 ? '' : 's'})</h3>
+        <p class="panel-sub">Answer these open questions to complete the compliance verdict. Click below to edit your answers.</p>
+        <ul class="missing-guidance-list">
+          ${missingGuidance.map((item) => `
+            <li class="missing-guidance-item">
+              <div class="missing-guidance-head"><strong>Question ${item.number}: ${esc(item.title)}</strong> <span class="meta-mono">G${item.number}</span></div>
+              <div class="missing-guidance-why">${esc(item.whyItMatters)}</div>
+              <div class="missing-guidance-owner"><strong>Who can usually answer:</strong> ${esc(item.whoCanAnswer)}</div>
+            </li>
+          `).join('')}
+        </ul>
+        <div class="no-print" style="margin-top:10px;">
+          <button type="button" class="btn-primary" id="btn-answer-missing">Answer missing questions</button>
         </div>
+      </div>
+    ` : '';
 
-        ${presetNoticeHtml}
-
-        <div class="verdict-summary-banner">${esc(summaryText)}</div>
-
+    const verdictCardsHtml = allFourUndetermined ? missingGuidanceHtml : `
         <div class="verdict-grid">
           ${getVerdictCardMeta(v).map((c) => `
             <div class="verdict-card ${c.toneClass}">
@@ -2596,6 +2795,24 @@
             </div>
           `).join('')}
         </div>
+        ${missingGuidanceHtml}
+    `;
+
+    return `
+      <section class="card-panel assessor-card report-section" id="step-3-report">
+        <div class="assessor-card-head">
+          <div>
+            <div class="drawer-eyebrow">Stage 1 Intake &amp; Compliance Determination</div>
+            <h2 style="margin-top:2px;">${allFourUndetermined ? 'What we still need' : 'Assessment Verdict'}</h2>
+          </div>
+          <div class="no-print"><button type="button" class="btn-primary" id="btn-print">Print / Save as PDF</button></div>
+        </div>
+
+        ${presetNoticeHtml}
+
+        <div class="verdict-summary-banner">${esc(summaryText)}</div>
+
+        ${verdictCardsHtml}
 
         ${priorityWarnings.length ? `<div class="warn-stack">${renderWarningList(priorityWarnings)}</div>` : ''}
 
@@ -2642,10 +2859,12 @@
             <div class="support-body">${renderCollapsedGates(v)}</div>
           </details>
 
+          ${v.quadrant !== 'UNDETERMINED' ? `
           <details class="support-details" data-details-id="support_matrix" ${supportOpen('support_matrix', false)}>
             <summary>2&times;2 Risk Asymmetry Matrix (Placement vs. Benchmarks G.6&ndash;G.8)</summary>
             <div class="support-body">${matrixInner}</div>
           </details>
+          ` : ''}
 
           <details class="support-details" data-details-id="support_bridges" ${supportOpen('support_bridges', false)}>
             <summary>Shared controls (${v.triggeredBridgeIds.length})</summary>
@@ -2805,17 +3024,71 @@
       });
     });
 
+    const cancelBtn = rootEl.querySelector('#btn-cancel-request');
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', () => {
+        if (state.abortController) state.abortController.abort();
+      });
+    }
+
+    const retryBtn = rootEl.querySelector('#btn-retry-send');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
+        const txt = state.lastFailedText;
+        if (txt && !state.loading) sendToLlm(txt);
+      });
+    }
+
+    const switchOfflineMid = rootEl.querySelector('#btn-switch-offline-midflight');
+    const switchOfflineErr = rootEl.querySelector('#btn-switch-offline-err');
+    const doSwitchOffline = () => {
+      if (state.abortController) state.abortController.abort();
+      const firstUserMsg = state.messages.find((m) => m.role === 'user');
+      const fallbackText = state.lastFailedText || state.draftInput || (firstUserMsg ? firstUserMsg.text : '');
+      state.selectedBackend = 'offline';
+      state.error = '';
+      state.errorDetail = '';
+      if (fallbackText && fallbackText.trim()) {
+        state.messages = [];
+        state.llmHistory = [];
+        runOfflineFallback(fallbackText.trim());
+      } else {
+        render();
+      }
+    };
+    if (switchOfflineMid) switchOfflineMid.addEventListener('click', doSwitchOffline);
+    if (switchOfflineErr) switchOfflineErr.addEventListener('click', doSwitchOffline);
+
+    const answerMissingBtn = rootEl.querySelector('#btn-answer-missing');
+    if (answerMissingBtn) {
+      answerMissingBtn.addEventListener('click', () => {
+        state.openDetails.support_gates = true;
+        state.gatesExpanded = true;
+        render();
+        const gatesEl = rootEl.querySelector('[data-details-id="support_gates"]');
+        if (gatesEl) gatesEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+
     const applyFbBtn = rootEl.querySelector('#btn-apply-fallback');
     if (applyFbBtn) {
       applyFbBtn.addEventListener('click', () => {
         const unanswered = state.fallbackQuestions.filter((q) => !state.fallbackSelections[q.id]);
         if (unanswered.length > 0) {
-          state.error = `Please select an answer (or "Don't know / not yet decided") for all ${state.fallbackQuestions.length} clarification questions before continuing.`;
+          state.fallbackAttempted = true;
           announceStatus(`${unanswered.length} answer(s) needed`);
           render();
+          const firstMissingCard = rootEl.querySelector(`[data-clarify-card="${unanswered[0].id}"]`);
+          if (firstMissingCard) {
+            firstMissingCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const firstRadio = firstMissingCard.querySelector('input[type="radio"]');
+            if (firstRadio) firstRadio.focus({ preventScroll: true });
+          }
           return;
         }
+        state.fallbackAttempted = false;
         state.error = '';
+        state.errorDetail = '';
         let allConflicts = [];
         const nextProv = { ...state.gateProvenance };
         state.fallbackQuestions.forEach((q) => {
