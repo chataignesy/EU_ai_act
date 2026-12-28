@@ -958,7 +958,7 @@
     if (scope !== null && prohibited === 'no') {
       addUnique(reqIds, ['AIR-10', 'AIR-11', 'SKL-05']);
       addUnique(liveToday, [
-        'AIA Art. 4 AI literacy measures for staff operating/overseeing system (live 2 Feb 2025)',
+        'AIA Art. 4 measures supporting AI literacy for staff operating/overseeing system — no guaranteed individual level required (live 2 Feb 2025; amended by Reg. (EU) 2026/1744)',
         'AIA Art. 5 prohibited-AI screening logged at initiation (live 2 Feb 2025)'
       ]);
     } else if (prohibited === null) {
@@ -1153,8 +1153,8 @@
         citation: 'AIA Art. 111(2) · v2.0 §15.2.9 · [AIR-25]'
       });
       addUnique(dueDec2027, [
-        'Annex III 5(b) Deployer duties: Art. 27 FRIA, Art. 26(2) human oversight, Art. 26(6) ≥6-mo logs, Art. 26(11) notice & Art. 86 explanation right',
-        'Art. 73–74 serious AI incident reporting unified via Bridge 3'
+        'Annex III 5(b) Deployer duties: Art. 27 FRIA, Art. 26(2) human oversight, Art. 26(5) incident alerts to provider/authorities, Art. 26(6) ≥6-mo logs, Art. 26(11) notice & Art. 86 explanation right',
+        'Art. 73–74 serious AI incident reporting (primarily Provider duty; Art. 73(9) limits equivalent-law providers to Art. 3(49)(c) fundamental-rights breaches — DORA equivalence TO VERIFY)'
       ]);
       if (roleAns === 'in_house' || art25Flip) {
         addUnique(reqIds, ['AIR-13', 'AIR-14', 'AIR-16', 'AIR-17', 'AIR-21', 'AIR-23']);

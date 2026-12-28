@@ -404,3 +404,21 @@ test('C6: Art. 50 scoped by role (deployer GenAI gets AIR-26 Design banner, prov
   }, mrmData);
   assert.ok(syntheticDeployer.triggeredReqIds.includes('AIR-19'));
 });
+
+test('C7, C8, C9: Art. 73(9) limit, Art. 4 wording, and G.7 4.0% arithmetic', () => {
+  const g7Ex = mrmData.worked_examples.find((x) => x.id === 'G.7');
+  assert.equal(g7Ex.key_numbers.hallucination_rate_pct, 4.0);
+  const exMd = fs.readFileSync(path.join(__dirname, '..', '03_worked_examples_ai_dora.md'), 'utf8');
+  assert.doesNotMatch(exMd, /4\.2%/);
+  assert.match(exMd, /4\.0%/);
+  assert.match(exMd, /73\(9\)/);
+  assert.match(exMd, /3\(49\)\(c\)/);
+
+  const skl05 = mrmData.requirements_delta.find((r) => r.id === 'SKL-05');
+  assert.match(skl05.requirement, /no specific level/i);
+  assert.equal(skl05.source, 'AIA Art. 4');
+
+  const vG6 = assessor.evaluateUseCase(g6Complete(), mrmData);
+  assert.ok(vG6.deadlines.dueDec2027.some((d) => /73\(9\)/.test(d)));
+  assert.ok(vG6.deadlines.liveToday.some((d) => /no guaranteed individual level/i.test(d)));
+});

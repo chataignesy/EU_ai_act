@@ -764,7 +764,7 @@
     return `
       <div class="section-header">
         <div>
-          <h2>Delta Requirements Register (SKL-05, AIR-01&ndash;24 &amp; DOR-01&ndash;08)</h2>
+          <h2>Delta Requirements Register (SKL-05, AIR-01&ndash;26 &amp; DOR-01&ndash;10)</h2>
           <p>Showing <strong>${rows.length}</strong> of ${state.data.requirements_delta.length} rows matching active layers and filters.</p>
         </div>
       </div>

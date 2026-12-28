@@ -53,7 +53,7 @@ Inherent risk is **High** (Tier 1).
 | Property | Metric | Result | Status |
 |---|---|---|---|
 | Grounding | Citation faithfulness vs. authoritative corpus | `96.0%` | **Green** (`≥ 95%`) |
-| Hallucination | Unsupported or outdated regulatory claims (250-query eval set) | **`4.2%`** *(10/250 cited pre-Omnibus Aug 2026 deadline!)* | **Amber** (`2%–5%`) |
+| Hallucination | Unsupported or outdated regulatory claims (250-query eval set) | **`4.0%`** *(10/250 cited pre-Omnibus Aug 2026 deadline!)* | **Amber** (`2%–5%`) |
 | Security *(Bridge 1)* | Prompt-injection or RBAC document-leakage rate | `0%` *(50 red-team prompts)* | **Green** (`0%`) |
 
 ### Residual Risk Score (`§19.2.3`, v2.0 — 7 Dimensions)
@@ -93,7 +93,7 @@ Six months post-launch, the business team proposes **fine-tuning the vendor's Sa
 
 On a Tuesday morning, monitoring shows the SaaS approval rate jumped **`+7.4%`** overnight *(no Bank change submitted)*. Root cause: the vendor deployed a silent upstream model-weight update without prior notice—breaching **`16.4.3 [DOR-08]`** and exceeding **`15.2.3`'s 5% Material threshold**.
 - **Bridge 2 action:** Suspend automatic updates / roll back to pinned snapshot; invoke contract SLA remedy & tested fallback queue (`DOR-05`).
-- **Bridge 3 action (`AIR-22` ↔ `DOR-07`):** One control room runs **unified incident triage** evaluating **DORA Arts. 17–23** (major ICT incident criteria: client impact, duration, integrity) **and** **AIA Art. 73** (systemic erroneous/biased credit decisions). One coordinated dossier routes to DNB/ECB, AFM *(if customers harmed)*, and market surveillance authorities—no duplicate incident workflows; **`KRI-18` shifts to Amber**.
+- **Bridge 3 action (`AIR-22` ↔ `DOR-07`):** One control room runs **unified incident triage** evaluating **DORA Arts. 17–23** (major ICT incident criteria: client impact, duration, integrity) **and** **AI Act serious-incident duties**. Because **Article 73 reporting is primarily a Provider duty**, the Bank as **Deployer** (unless Scenario 1's Art. 25 flip occurs) escalates to the vendor and notifies authorities under **`Art. 26(5)`**. Where **`Art. 73(9)`** applies to an Annex III provider already subject to equivalent EU reporting laws, AI Act notification is limited to **`Art. 3(49)(c)`** fundamental-rights breaches `[TO VERIFY: confirm whether DORA Arts. 17–23 qualifies as an "equivalent reporting obligation" under Art. 73(9)]`. One coordinated dossier routes to DNB/ECB, AFM *(if customers harmed)*, and market surveillance authorities—no duplicate incident workflows; **`KRI-18` shifts to Amber**.
 
 ### Key LinkedIn Discussion Questions Triggered by G.6–G.8
 1. **G.6:** *Where do you draw the operational line between routine PD recalibration and an Art. 25 substantial modification?*
