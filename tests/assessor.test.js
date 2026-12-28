@@ -618,3 +618,54 @@ test('UIUX A1: presets, complete offline descriptions, and overrides track accur
   assert.equal(confirmed.gate_1_scope, 'confirmed');
   assert.equal(confirmed.gate_5_role, 'overridden');
 });
+
+test('UIUX A2: summary sentence, top actions, and stage-grouped checklist work accurately', () => {
+  const g6 = assessor.evaluateUseCase(g6Complete(), mrmData);
+  assert.match(assessor.buildSummarySentence(g6, g6Complete()), /High-risk under the AI Act/i);
+  assert.match(assessor.buildSummarySentence(g6, g6Complete()), /Tier 1/i);
+
+  const g7 = assessor.evaluateUseCase(g7Complete(), mrmData);
+  assert.match(assessor.buildSummarySentence(g7, g7Complete()), /Not high-risk under Annex III 5\(b\)/i);
+  assert.match(assessor.buildSummarySentence(g7, g7Complete()), /high DORA exposure/i);
+
+  const blocked = assessor.evaluateUseCase({ ...emptyAnswers(), gate_1_scope: 'ai_ml', gate_2_prohibited: 'yes' }, mrmData);
+  assert.match(assessor.buildSummarySentence(blocked, { gate_2_prohibited: 'yes' }), /prohibited/i);
+
+  const review = assessor.evaluateUseCase({ ...emptyAnswers(), gate_1_scope: 'ai_ml', gate_2_prohibited: 'potential' }, mrmData);
+  assert.match(assessor.buildSummarySentence(review, { gate_2_prohibited: 'potential' }), /Legal\/Compliance review/i);
+
+  const oos = assessor.evaluateUseCase({ ...emptyAnswers(), gate_1_scope: 'ai_ml', gate_2_prohibited: 'no', gate_3_natural_person_credit: 'out_of_domain' }, mrmData);
+  assert.match(assessor.buildSummarySentence(oos, { gate_3_natural_person_credit: 'out_of_domain' }), /Outside this credit-MRM tool's scope/i);
+
+  const fixed = assessor.evaluateUseCase({ ...emptyAnswers(), gate_1_scope: 'fixed_rules', gate_2_prohibited: 'no', gate_8_dora_hosting: 'internal_low' }, mrmData);
+  assert.match(assessor.buildSummarySentence(fixed, { gate_1_scope: 'fixed_rules' }), /fixed deterministic rules/i);
+
+  const undet = assessor.evaluateUseCase(emptyAnswers(), mrmData);
+  assert.match(assessor.buildSummarySentence(undet, emptyAnswers()), /incomplete|cannot be determined/i);
+
+  // Top actions <= 3 and strictly from triggeredReqIds
+  for (const p of assessor.PRESETS) {
+    const prep = assessor.preparePresetState(p);
+    const v = assessor.evaluateUseCase(prep.answers, mrmData);
+    const top = assessor.pickTopActions(v, mrmData);
+    assert.ok(top.length <= 3);
+    for (const act of top) {
+      assert.ok(v.triggeredReqIds.includes(act.id), `${p.id}: top action ${act.id} not in triggeredReqIds`);
+    }
+
+    // Every triggered requirement appears exactly once across stage groups
+    const groups = assessor.groupRequirementsByStage(v.triggeredReqIds, mrmData);
+    const flat = [];
+    for (const g of groups) {
+      for (const it of g.items) flat.push(it.req.id);
+    }
+    assert.equal(flat.length, v.triggeredReqIds.length, `${p.id}: grouped count mismatch`);
+    assert.equal(new Set(flat).size, v.triggeredReqIds.length, `${p.id}: duplicate requirement across stages`);
+  }
+
+  // Unmapped synthetic ID goes into unassigned group instead of guessing
+  const unmappedGroups = assessor.groupRequirementsByStage(['ZZZ-99'], mrmData);
+  assert.equal(unmappedGroups.length, 1);
+  assert.equal(unmappedGroups[0].unassigned, true);
+  assert.equal(unmappedGroups[0].items[0].req.id, 'ZZZ-99');
+});

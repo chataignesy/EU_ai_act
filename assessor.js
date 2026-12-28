@@ -1421,10 +1421,162 @@
     };
   }
 
+  const ACTION_PRIORITY_ORDER = [
+    // 1. Blocking / hard-stop / core contract gates
+    'AIR-11', 'DOR-06', 'DOR-09',
+    // 2. Live-today statutory obligations
+    'DOR-01', 'AIR-12', 'AIR-19', 'DOR-05', 'DOR-07', 'SKL-05',
+    // 3. Earliest High-Risk & role-flip prerequisites
+    'AIR-09', 'AIR-01', 'AIR-24', 'AIR-16', 'AIR-13', 'AIR-18'
+  ];
+
+  function buildSummarySentence(verdict, answers) {
+    const v = verdict || {};
+    const a = answers || {};
+    const doraMap = {
+      HIGH: 'high DORA exposure',
+      MODERATE: 'moderate DORA exposure',
+      LOW: 'low DORA exposure',
+      UNDETERMINED: 'DORA exposure not yet determined'
+    };
+    const doraPhrase = doraMap[v.doraLevel] || 'DORA exposure not yet determined';
+    const tierPhrase = v.mrmTier && v.mrmTier !== 'UNDETERMINED'
+      ? `Treat as ${v.mrmTier}.`
+      : 'MRM tier is not yet determined.';
+
+    if (v.aiActLevel === 'PROHIBITED') {
+      return `Hard stop: this use case involves a prohibited AI practice under EU AI Act Article 5 and cannot proceed. ${doraPhrase.charAt(0).toUpperCase() + doraPhrase.slice(1)}.`;
+    }
+    if (v.aiActLevel === 'REVIEW_REQUIRED') {
+      return `On hold pending Legal/Compliance review for a potential EU AI Act Article 5 issue. ${doraPhrase.charAt(0).toUpperCase() + doraPhrase.slice(1)}.`;
+    }
+    if (v.aiActLevel === 'OUT_OF_DOMAIN') {
+      return `Outside this credit-MRM tool's scope — a separate AI Act assessment is needed. ${doraPhrase.charAt(0).toUpperCase() + doraPhrase.slice(1)}.`;
+    }
+    if (v.aiActLevel === 'NONE') {
+      return `Out of AI Act and model-validation scope (fixed deterministic rules under §2.3.3), with ${doraPhrase}. Record in the fixed-rule tool register.`;
+    }
+    if (v.aiActLevel === 'UNDETERMINED') {
+      const missingCount = Array.isArray(v.missingGates) ? v.missingGates.length : 0;
+      const tail = missingCount > 0 ? ` ${missingCount} required answer(s) are still missing.` : '';
+      return `Result is incomplete: the EU AI Act classification cannot be determined yet (${doraPhrase}).${tail}`;
+    }
+    if (v.aiActLevel === 'HIGH') {
+      const flipNote = v.art25Flip ? ' (potential Deployer-to-Provider flip under Art. 25(1))' : '';
+      const kind = a.gate_1_scope === 'simple_scorecard'
+        ? 'High-risk candidate pending Legal Art. 3(1) opinion (statistical scorecard for individuals)'
+        : 'High-risk under the AI Act (credit scoring of individuals)';
+      return `${kind}${flipNote}, ${doraPhrase}. ${tierPhrase}`;
+    }
+    // LOWER (non-5(b))
+    let lead = 'Not high-risk under Annex III 5(b) (other Annex III areas not assessed)';
+    if (a.gate_4_fraud_derogation === 'pure_fraud') {
+      lead = 'Carved out of Annex III 5(b) as pure financial fraud detection (document the boundary)';
+    } else if (a.gate_3_natural_person_credit === 'corporate_only') {
+      lead = 'Not high-risk under Annex III 5(b) (corporate/legal-entity scope only)';
+    } else if (a.gate_4_fraud_derogation === 'non_material_support' && a.gate_3_natural_person_credit === 'yes') {
+      lead = 'Not high-risk under Annex III 5(b) via Art. 6(3) derogation (document before use)';
+    } else if (a.gate_6_interaction_gpai === 'direct_interaction_gpai' || a.gate_6_interaction_gpai === 'direct_interaction_only' || a.gate_6_interaction_gpai === 'synthetic_content' || a.gate_1_scope === 'genai_rag') {
+      lead = 'Not high-risk under Annex III 5(b) — Art. 50 / GPAI transparency rules apply (other areas not assessed)';
+    }
+    return `${lead}, ${doraPhrase}. ${tierPhrase}`;
+  }
+
+  function pickTopActions(verdict, mrmData) {
+    const v = verdict || {};
+    const reqIds = Array.isArray(v.triggeredReqIds) ? v.triggeredReqIds : [];
+    const reqList = mrmData && Array.isArray(mrmData.requirements_delta) ? mrmData.requirements_delta : [];
+    const byId = new Map(reqList.map((r) => [r.id, r]));
+    const available = reqIds.filter((id) => byId.has(id));
+    const chosen = [];
+    for (const id of ACTION_PRIORITY_ORDER) {
+      if (available.includes(id) && !chosen.includes(id)) {
+        chosen.push(id);
+        if (chosen.length === 3) break;
+      }
+    }
+    if (chosen.length < 3) {
+      for (const id of available) {
+        if (!chosen.includes(id)) {
+          chosen.push(id);
+          if (chosen.length === 3) break;
+        }
+      }
+    }
+    return chosen.map((id) => {
+      const r = byId.get(id);
+      let reason = 'Earliest prerequisite';
+      if (['AIR-11', 'DOR-06', 'DOR-09'].includes(id)) reason = 'Blocking / core contract gate';
+      else if (['DOR-01', 'AIR-12', 'AIR-19', 'DOR-05', 'DOR-07', 'SKL-05'].includes(id)) reason = 'Live-today obligation';
+      return { id: r.id, layer: r.layer, type: r.type, diff_tag: r.diff_tag, requirement: r.requirement, source: r.source, reason };
+    });
+  }
+
+  function findStagesForRequirement(req, stages) {
+    const matched = [];
+    const idRe = new RegExp(`\\b${req.id.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`);
+    for (const st of stages) {
+      const lines = []
+        .concat(Array.isArray(st.ai_act_additions) ? st.ai_act_additions : [])
+        .concat(Array.isArray(st.dora_additions) ? st.dora_additions : []);
+      const hasExplicitTag = lines.some((line) => idRe.test(String(line)));
+      if (hasExplicitTag) {
+        matched.push(st);
+      }
+    }
+    if (matched.length === 0 && req.target_section) {
+      const rawTokens = String(req.target_section).split(',').map((s) => s.trim());
+      for (const st of stages) {
+        const touched = Array.isArray(st.touched_chapters) ? st.touched_chapters : [];
+        const hit = rawTokens.some((tok) => {
+          const chMatch = tok.match(/^(\d+)(?:\.|$)/);
+          if (chMatch && touched.includes(`Ch. ${chMatch[1]}`)) return true;
+          if (tok.startsWith('Ch. ') && touched.includes(tok)) return true;
+          if (tok.startsWith('App. ') && touched.includes(tok.split('.').slice(0, 2).join('.'))) return true;
+          return false;
+        });
+        if (hit) matched.push(st);
+      }
+    }
+    return matched;
+  }
+
+  function groupRequirementsByStage(reqIds, mrmData) {
+    const stages = (mrmData && Array.isArray(mrmData.lifecycle_stages))
+      ? mrmData.lifecycle_stages.slice().sort((a, b) => a.order - b.order)
+      : [];
+    const reqList = mrmData && Array.isArray(mrmData.requirements_delta) ? mrmData.requirements_delta : [];
+    const byId = new Map(reqList.map((r) => [r.id, r]));
+
+    const buckets = new Map();
+    stages.forEach((st) => buckets.set(st.id, { id: st.id, order: st.order, name: st.name, unassigned: false, items: [] }));
+    const unassigned = { id: 'unassigned', order: 99, name: 'Unassigned stage (verify policy mapping)', unassigned: true, items: [] };
+
+    const seen = new Set();
+    (Array.isArray(reqIds) ? reqIds : []).forEach((id) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      const req = byId.get(id) || { id, layer: id.startsWith('DOR') ? 'dora' : 'eu_ai_act', type: 'Law', diff_tag: 'NET-NEW', source: 'Unmapped', target_section: '', requirement: 'Requirement not found in register data.' };
+      const matched = findStagesForRequirement(req, stages);
+      if (matched.length === 0) {
+        unassigned.items.push({ req, alsoInStages: [] });
+      } else {
+        const earliest = matched[0];
+        const also = matched.slice(1).map((s) => `Stage ${s.order}: ${s.name}`);
+        buckets.get(earliest.id).items.push({ req, alsoInStages: also });
+      }
+    });
+
+    const result = Array.from(buckets.values()).filter((b) => b.items.length > 0);
+    if (unassigned.items.length > 0) result.push(unassigned);
+    return result;
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       GATES,
       PRESETS,
+      ACTION_PRIORITY_ORDER,
       getSystemPrompt,
       isDataVettingOrCodingContext,
       applyFollowUpSelection,
@@ -1436,6 +1588,9 @@
       confirmGateProvenance,
       preparePresetState,
       prepareOfflineState,
+      buildSummarySentence,
+      pickTopActions,
+      groupRequirementsByStage,
       extractSignals,
       getRelevantGates,
       buildPlainEnglishQuestions,
@@ -1489,8 +1644,16 @@
     gatesExpanded: false,
     showReport: false,
     checklistFilter: 'ALL',
-    checkedReqs: {}
+    checkedReqs: {},
+    openDetails: {}
   };
+
+  function isDetailsOpen(id, defaultOpen) {
+    if (Object.prototype.hasOwnProperty.call(state.openDetails, id)) {
+      return Boolean(state.openDetails[id]);
+    }
+    return Boolean(defaultOpen);
+  }
 
   function esc(val) {
     if (val === null || val === undefined) return '';
@@ -1552,6 +1715,7 @@
     state.gatesExpanded = false;
     state.showReport = false;
     state.checkedReqs = {};
+    state.openDetails = {};
   }
 
   function applyLlmPayload(payload) {
@@ -2073,44 +2237,93 @@
     if (!state.showReport) return '';
     const v = evaluateUseCase(state.answers, state.data);
     const allReqs = v.triggeredReqIds.map(getReqById).filter(Boolean);
-    const filteredReqs = allReqs.filter((r) => {
+    const filteredIds = allReqs.filter((r) => {
       if (state.checklistFilter === 'AI') return r.layer === 'eu_ai_act';
       if (state.checklistFilter === 'DORA') return r.layer === 'dora';
       if (state.checklistFilter === 'BRIDGES') return Boolean(r.bridge_id);
       return true;
-    });
+    }).map((r) => r.id);
     const checkedCount = allReqs.filter((r) => state.checkedReqs[r.id]).length;
     const pct = allReqs.length ? Math.round((checkedCount / allReqs.length) * 100) : 0;
 
-    const warningsHtml = v.warnings.map((w) => `
+    const summaryText = buildSummarySentence(v, state.answers);
+    const topActions = pickTopActions(v, state.data);
+    const stageGroups = groupRequirementsByStage(filteredIds, state.data);
+
+    const priorityWarnings = v.warnings.filter((w) => w.severity === 'critical' || w.severity === 'warning');
+    const infoWarnings = v.warnings.filter((w) => w.severity === 'info');
+
+    const renderWarningList = (list) => list.map((w) => `
       <div class="warn-box warn-${w.severity}">
         <div class="warn-title">${esc(w.title)} <span class="mono warn-cite">${esc(w.citation)}</span></div>
         <div class="warn-detail">${esc(w.detail)}</div>
       </div>
     `).join('');
 
+    const presetNoticeHtml = state.isPresetReport ? `
+      <div class="preset-notice">
+        <strong>Worked example (${esc(state.activePresetLabel)})</strong> &mdash; pre-filled answers (marked <code>preset example</code>). Edit any answer under Supporting Detail to test changes.
+      </div>
+    ` : '';
+
+    const topActionsHtml = topActions.length > 0 ? `
+      <div class="top-actions-card">
+        <h3>What to do first</h3>
+        <p class="panel-sub" style="margin-bottom:8px;">Top ${topActions.length} triggered requirement(s), selected by blocking gates &rarr; live-today obligations &rarr; earliest High-Risk prerequisites.</p>
+        <ol class="top-actions-list">
+          ${topActions.map((a) => `
+            <li>
+              <div class="top-action-head">
+                <button type="button" class="req-pill-btn ${a.layer === 'dora' ? 'req-dora' : 'req-ai'}" data-open-req="${esc(a.id)}">${esc(a.id)}</button>
+                <span class="badge ${a.type === 'Law' ? 'badge-law' : 'badge-design'}">${esc(a.reason)}</span>
+              </div>
+              <div class="top-action-text">${esc(a.requirement)}</div>
+            </li>
+          `).join('')}
+        </ol>
+      </div>
+    ` : '';
+
+    const stageGroupsHtml = stageGroups.length > 0
+      ? stageGroups.map((group, idx) => {
+          const groupDone = group.items.filter((it) => state.checkedReqs[it.req.id]).length;
+          const detailsId = `stage_group_${group.id}`;
+          const openAttr = isDetailsOpen(detailsId, idx === 0) ? 'open' : '';
+          const stageTitle = group.unassigned ? group.name : `Stage ${group.order}: ${group.name}`;
+          const itemsHtml = group.items.map(({ req: r, alsoInStages }) => {
+            const done = Boolean(state.checkedReqs[r.id]);
+            return `
+              <div class="check-item ${done ? 'is-done' : ''}">
+                <div class="check-row">
+                  <input type="checkbox" id="chk-${esc(r.id)}" data-check-req="${esc(r.id)}" ${done ? 'checked' : ''} aria-label="Mark ${esc(r.id)} complete" />
+                  <div class="check-req-body">
+                    <div class="check-req-top">
+                      <button type="button" class="req-pill-btn ${r.layer === 'dora' ? 'req-dora' : 'req-ai'}" data-open-req="${esc(r.id)}">${esc(r.id)}</button>
+                      ${layerBadge(r.layer)} ${tagBadge(r.diff_tag)}
+                      ${r.bridge_id ? `<span class="badge badge-bridge">${esc(r.bridge_id)}</span>` : ''}
+                      <span class="mono check-meta">${esc(r.source)} &middot; v1.0: ${esc(r.target_section)}</span>
+                    </div>
+                    <label for="chk-${esc(r.id)}" class="check-req-text">${esc(r.requirement)}</label>
+                    ${alsoInStages.length ? `<div class="also-stages">Also in: ${esc(alsoInStages.join(' · '))}</div>` : ''}
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('');
+          return `
+            <details class="stage-check-group" data-details-id="${esc(detailsId)}" ${openAttr}>
+              <summary class="stage-check-summary">
+                <span class="stage-check-title">${esc(stageTitle)}</span>
+                <span class="mono stage-check-count">${groupDone} / ${group.items.length} done</span>
+              </summary>
+              <div class="stage-check-body">${itemsHtml}</div>
+            </details>
+          `;
+        }).join('')
+      : '<p style="color:#475569;font-size:13px;">No requirements match this filter.</p>';
+
     const youBadge = '<span class="you-badge">★ YOUR USE CASE</span>';
     const qMark = (q) => v.quadrant === q ? youBadge : '';
-
-    const reqRows = filteredReqs.map((r) => {
-      const done = Boolean(state.checkedReqs[r.id]);
-      return `
-        <div class="check-item ${done ? 'is-done' : ''}">
-          <label class="check-label">
-            <input type="checkbox" data-check-req="${esc(r.id)}" ${done ? 'checked' : ''} />
-            <span class="check-req-body">
-              <span class="check-req-top">
-                <button type="button" class="req-pill-btn ${r.layer === 'dora' ? 'req-dora' : 'req-ai'}" data-open-req="${esc(r.id)}">${esc(r.id)}</button>
-                ${layerBadge(r.layer)} ${tagBadge(r.diff_tag)}
-                ${r.bridge_id ? `<span class="badge badge-bridge">${esc(r.bridge_id)}</span>` : ''}
-                <span class="mono" style="font-size:11px;color:#64748B;">${esc(r.source)} &middot; v1.0: ${esc(r.target_section)}</span>
-              </span>
-              <span class="check-req-text">${esc(r.requirement)}</span>
-            </span>
-          </label>
-        </div>
-      `;
-    }).join('');
 
     const bridgesHtml = v.triggeredBridgeIds.length
       ? v.triggeredBridgeIds.map(getBridgeById).filter(Boolean).map((br) => `
@@ -2121,7 +2334,7 @@
             <p>${esc(br.unified_control)}</p>
           </div>
         `).join('')
-      : '<p style="color:#64748B;font-size:13px;margin:0;">No Convergence Bridges triggered for this use case.</p>';
+      : '<p style="color:#475569;font-size:13px;margin:0;">No Convergence Bridges triggered for this use case.</p>';
 
     const krisHtml = v.triggeredKriIds.length
       ? state.data.new_kris.filter((k) => v.triggeredKriIds.includes(k.id)).map((k) => `
@@ -2133,7 +2346,7 @@
             <td><span class="rag-pill rag-red">${esc(k.red)}</span></td>
           </tr>
         `).join('')
-      : '<tr><td colspan="5" style="color:#64748B;">No new v2.0 KRIs triggered.</td></tr>';
+      : '<tr><td colspan="5" style="color:#475569;">No new v2.0 KRIs triggered.</td></tr>';
 
     const testsSource = state.data.new_validation_tests.filter((t) => {
       if (v.triggeredTestTypes === 'none') return false;
@@ -2152,7 +2365,25 @@
             <td><span class="rag-pill rag-red">${esc(t.red)}</span></td>
           </tr>
         `).join('')
-      : '<tr><td colspan="6" style="color:#64748B;">No AI/ML or GenAI Appendix E.2 tests triggered.</td></tr>';
+      : '<tr><td colspan="6" style="color:#475569;">No AI/ML or GenAI Appendix E.2 tests triggered.</td></tr>';
+
+    const matrixInner = v.quadrant === 'BLOCKED'
+      ? `<div class="warn-box warn-critical"><div class="warn-title">Blocked outside matrix — Article 5 Prohibited AI</div><div class="warn-detail">This use case cannot proceed under the EU AI Act.</div></div>`
+      : `
+        <div class="matrix-2x2">
+          <div class="axis-head">EU AI Act &darr;<br/>DORA &rarr;</div>
+          <div class="axis-head axis-head-dora">Moderate / Low DORA<span>(mostly internal stack)</span></div>
+          <div class="axis-head axis-head-dora">High DORA<span>(external LLM API / SaaS / CTPP)</span></div>
+          <div class="axis-head axis-head-ai">High AI Act<span>(Annex III 5(b))</span></div>
+          <div class="quad-card ${v.quadrant === 'G.6' ? 'quad-you' : ''}" style="cursor:default;"><div class="quad-axes-mobile"><span class="badge badge-ai">High AI Act</span><span class="badge badge-dora">Mod/Low DORA</span></div><div class="quad-id"><span>G.6 Benchmark</span>${qMark('G.6')}</div><div class="quad-title">In-House Retail Mortgage ML Score</div><div class="quad-desc">High AI Act (Dec 2027) · Moderate DORA</div></div>
+          <div class="quad-card ${v.quadrant === 'G.8' ? 'quad-you' : ''}" style="cursor:default;"><div class="quad-axes-mobile"><span class="badge badge-ai">High AI Act</span><span class="badge badge-dora">High DORA</span></div><div class="quad-id"><span>G.8 Benchmark</span>${qMark('G.8')}</div><div class="quad-title">Vendor SaaS Credit AI Platform</div><div class="quad-desc">High AI Act · High DORA (Dual Peak)</div></div>
+          <div class="axis-head axis-head-ai">Lower / Out<span>(Non-5(b) / &sect;2.3.3)</span></div>
+          <div class="quad-card ${v.quadrant === 'OOS' ? 'quad-you' : 'quad-oos'}" style="cursor:default;"><div class="quad-axes-mobile"><span class="badge badge-unchanged">Lower / Out</span><span class="badge badge-reused">Low/Mod DORA</span></div><div class="quad-id"><span>Lower / Out of Scope</span>${qMark('OOS')}</div><div class="quad-title">Non-Credit / Internal / Fixed-Rule Tools</div><div class="quad-desc">Lower AI Act · Low/Moderate DORA</div></div>
+          <div class="quad-card ${v.quadrant === 'G.7' ? 'quad-you' : ''}" style="cursor:default;"><div class="quad-axes-mobile"><span class="badge badge-unchanged">Lower AI Act</span><span class="badge badge-dora">High DORA</span></div><div class="quad-id"><span>G.7 Benchmark</span>${qMark('G.7')}</div><div class="quad-title">Internal Regulatory RAG Copilot</div><div class="quad-desc">Lower AI Act · High DORA (Live Today)</div></div>
+        </div>
+      `;
+
+    const supportOpen = (id, def) => (isDetailsOpen(id, def) ? 'open' : '');
 
     return `
       <section class="card-panel assessor-card report-section" id="step-3-report">
@@ -2164,18 +2395,22 @@
           <div class="no-print"><button type="button" class="btn-primary" id="btn-print">Print / Save as PDF</button></div>
         </div>
 
-        ${renderCollapsedGates(v)}
+        ${presetNoticeHtml}
 
-        <div class="verdict-grid" style="margin-top:16px;">
+        <div class="verdict-summary-banner">${esc(summaryText)}</div>
+
+        <div class="verdict-grid">
           <div class="verdict-card ${verdictToneAi(v.aiActLevel)}"><div class="verdict-label">EU AI Act Risk Tier</div><div class="verdict-value">${esc(v.aiActTier)}</div></div>
           <div class="verdict-card ${v.art25Flip ? 'verdict-critical' : 'verdict-neutral'}"><div class="verdict-label">Value-Chain Role</div><div class="verdict-value">${esc(v.aiActRole)}</div></div>
           <div class="verdict-card ${verdictToneDora(v.doraLevel)}"><div class="verdict-label">DORA Exposure Level</div><div class="verdict-value">${esc(v.doraLevel)}</div></div>
           <div class="verdict-card ${v.mrmTier === 'BLOCKED' ? 'verdict-critical' : v.mrmTier === 'Tier 1' ? 'verdict-high' : 'verdict-blue'}"><div class="verdict-label">Recommended MRM Tier</div><div class="verdict-value">${esc(v.mrmTier)}</div></div>
         </div>
 
-        ${warningsHtml ? `<div class="warn-stack">${warningsHtml}</div>` : ''}
+        ${priorityWarnings.length ? `<div class="warn-stack">${renderWarningList(priorityWarnings)}</div>` : ''}
 
-        <div class="two-col" style="margin-bottom:18px;">
+        ${topActionsHtml}
+
+        <div class="two-col report-deadlines">
           <div class="list-box" style="border-left:3px solid #16A34A;background:#F0FDF4;">
             <h4 style="color:#166534;">Live Today (No Grace Period)</h4>
             <ul>${v.deadlines.liveToday.length ? v.deadlines.liveToday.map((d) => `<li>${esc(d)}</li>`).join('') : '<li>None triggered.</li>'}</ul>
@@ -2186,27 +2421,10 @@
           </div>
         </div>
 
-        <h3 style="margin:16px 0 8px;">Where Your Use Case Lands: 2&times;2 Risk Asymmetry Matrix</h3>
-        ${v.quadrant === 'BLOCKED'
-          ? `<div class="warn-box warn-critical" style="margin-bottom:16px;"><div class="warn-title">Blocked outside matrix — Article 5 Prohibited AI</div><div class="warn-detail">This use case cannot proceed under the EU AI Act.</div></div>`
-          : `
-            <div class="matrix-2x2" style="margin-bottom:18px;">
-              <div class="axis-head">EU AI Act &darr;<br/>DORA &rarr;</div>
-              <div class="axis-head axis-head-dora">Moderate / Low DORA<span>(mostly internal stack)</span></div>
-              <div class="axis-head axis-head-dora">High DORA<span>(external LLM API / SaaS / CTPP)</span></div>
-              <div class="axis-head axis-head-ai">High AI Act<span>(Annex III 5(b))</span></div>
-              <div class="quad-card ${v.quadrant === 'G.6' ? 'quad-you' : ''}" style="cursor:default;"><div class="quad-id"><span>G.6 Benchmark</span>${qMark('G.6')}</div><div class="quad-title">In-House Retail Mortgage ML Score</div><div class="quad-desc">High AI Act (Dec 2027) · Moderate DORA</div></div>
-              <div class="quad-card ${v.quadrant === 'G.8' ? 'quad-you' : ''}" style="cursor:default;"><div class="quad-id"><span>G.8 Benchmark</span>${qMark('G.8')}</div><div class="quad-title">Vendor SaaS Credit AI Platform</div><div class="quad-desc">High AI Act · High DORA (Dual Peak)</div></div>
-              <div class="axis-head axis-head-ai">Lower / Out<span>(Minimal / Limited / &sect;2.3.3)</span></div>
-              <div class="quad-card ${v.quadrant === 'OOS' ? 'quad-you' : 'quad-oos'}" style="cursor:default;"><div class="quad-id"><span>Lower / Out of Scope</span>${qMark('OOS')}</div><div class="quad-title">Non-Credit / Internal / Fixed-Rule Tools</div><div class="quad-desc">Lower AI Act · Low/Moderate DORA</div></div>
-              <div class="quad-card ${v.quadrant === 'G.7' ? 'quad-you' : ''}" style="cursor:default;"><div class="quad-id"><span>G.7 Benchmark</span>${qMark('G.7')}</div><div class="quad-title">Internal Regulatory RAG Copilot</div><div class="quad-desc">Lower AI Act · High DORA (Live Today)</div></div>
-            </div>
-          `}
-
         <div class="checklist-header">
           <div>
-            <h3 style="margin:0;">Interactive Compliance Checklist (${allReqs.length} Triggered Requirements)</h3>
-            <p class="panel-sub" style="margin:2px 0 0;">Check off items as you verify readiness. Click any ID pill to inspect legal source &amp; v1.0 clause.</p>
+            <h3 style="margin:0;">Compliance Checklist by Lifecycle Stage (${allReqs.length} Triggered Requirements)</h3>
+            <p class="panel-sub" style="margin:2px 0 0;">Each requirement appears once under its earliest stage. Click any ID pill to inspect source &amp; v1.0 clause.</p>
           </div>
           <div class="progress-wrap">
             <span class="mono" style="font-size:12px;font-weight:700;">${checkedCount} / ${allReqs.length} (${pct}%)</span>
@@ -2223,33 +2441,57 @@
           ].map((f) => `<button type="button" class="filter-btn ${state.checklistFilter === f.k ? 'active' : ''}" data-check-filter="${f.k}">${esc(f.l)}</button>`).join('')}
         </div>
 
-        <div class="checklist-list" style="margin-bottom:20px;">${reqRows || '<p style="color:#64748B;font-size:13px;">No requirements match this filter.</p>'}</div>
+        <div class="stage-groups-stack">${stageGroupsHtml}</div>
 
-        <h3 style="margin:18px 0 10px;">Triggered Convergence Bridges</h3>
-        <div class="bridges-grid" style="margin-bottom:20px;">${bridgesHtml}</div>
+        <div class="support-section">
+          <h3 class="support-heading">Supporting Detail</h3>
 
-        <div class="stacked-tables" style="margin-bottom:18px;">
-          <div>
-            <h3 style="margin:0 0 8px;">Triggered New KRIs (Appendix C)</h3>
-            <div class="data-table-wrap"><table class="data-table"><thead><tr><th>ID</th><th>Indicator</th><th>Green</th><th>Amber</th><th>Red</th></tr></thead><tbody>${krisHtml}</tbody></table></div>
-          </div>
-          <div>
-            <h3 style="margin:0 0 8px;">Triggered Validation Tests (Appendix E.2)</h3>
-            <div class="data-table-wrap"><table class="data-table"><thead><tr><th>Model</th><th>Property</th><th>Metric</th><th>Green</th><th>Amber</th><th>Red</th></tr></thead><tbody>${testsHtml}</tbody></table></div>
-          </div>
+          <details class="support-details" data-details-id="support_gates" ${supportOpen('support_gates', v.missingGates.length > 0)}>
+            <summary>Gate Answers &amp; Override Controls ${v.missingGates.length ? `(${v.missingGates.length} unanswered)` : `(${getRelevantGates(state.answers).length} relevant)`}</summary>
+            <div class="support-body">${renderCollapsedGates(v)}</div>
+          </details>
+
+          <details class="support-details" data-details-id="support_matrix" ${supportOpen('support_matrix', false)}>
+            <summary>2&times;2 Risk Asymmetry Matrix (Placement vs. Benchmarks G.6&ndash;G.8)</summary>
+            <div class="support-body">${matrixInner}</div>
+          </details>
+
+          <details class="support-details" data-details-id="support_bridges" ${supportOpen('support_bridges', false)}>
+            <summary>Triggered Convergence Bridges (${v.triggeredBridgeIds.length})</summary>
+            <div class="support-body"><div class="bridges-grid">${bridgesHtml}</div></div>
+          </details>
+
+          <details class="support-details" data-details-id="support_kris_tests" ${supportOpen('support_kris_tests', false)}>
+            <summary>Triggered KRIs (${v.triggeredKriIds.length}) &amp; Validation Tests (${testsSource.length})</summary>
+            <div class="support-body">
+              <div class="stacked-tables">
+                <div>
+                  <h4 class="support-subhead">Triggered New KRIs (Appendix C)</h4>
+                  <div class="data-table-wrap"><table class="data-table"><thead><tr><th>ID</th><th>Indicator</th><th>Green</th><th>Amber</th><th>Red</th></tr></thead><tbody>${krisHtml}</tbody></table></div>
+                </div>
+                <div>
+                  <h4 class="support-subhead">Triggered Validation Tests (Appendix E.2)</h4>
+                  <div class="data-table-wrap"><table class="data-table"><thead><tr><th>Model</th><th>Property</th><th>Metric</th><th>Green</th><th>Amber</th><th>Red</th></tr></thead><tbody>${testsHtml}</tbody></table></div>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <details class="support-details trace-box" data-details-id="support_audit" ${supportOpen('support_audit', false)}>
+            <summary>Audit Trail: Rule Trace (${v.ruleTrace.length} steps), Notes &amp; Gate Provenance</summary>
+            <div class="support-body">
+              ${infoWarnings.length ? `<div class="warn-stack" style="margin-bottom:12px;">${renderWarningList(infoWarnings)}</div>` : ''}
+              <ol>${v.ruleTrace.map((line) => `<li>${esc(line)}</li>`).join('')}</ol>
+              <div style="margin-top:10px;font-size:12px;color:#475569;">
+                <strong>Gate Provenance:</strong>
+                ${getRelevantGates(state.answers).map((gid) => {
+                  const g = GATES.find((x) => x.id === gid);
+                  return g ? `<span class="mono" style="margin-right:8px;">G${g.number}=${esc(provLabel(state.gateProvenance[g.id]))}</span>` : '';
+                }).join('')}
+              </div>
+            </div>
+          </details>
         </div>
-
-        <details class="trace-box">
-          <summary>Audit Trail: Rule Trace (${v.ruleTrace.length} steps) &amp; Gate Provenance</summary>
-          <ol>${v.ruleTrace.map((line) => `<li>${esc(line)}</li>`).join('')}</ol>
-          <div style="margin-top:8px;font-size:12px;color:#475569;">
-            <strong>Gate Provenance:</strong>
-            ${getRelevantGates(state.answers).map((gid) => {
-              const g = GATES.find((x) => x.id === gid);
-              return g ? `<span class="mono" style="margin-right:8px;">G${g.number}=${esc(provLabel(state.gateProvenance[g.id]))}</span>` : '';
-            }).join('')}
-          </div>
-        </details>
       </section>
     `;
   }
@@ -2459,6 +2701,12 @@
 
     rootEl.querySelectorAll('[data-open-req]').forEach((btn) => {
       btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openReqDrawer(btn.getAttribute('data-open-req')); });
+    });
+
+    rootEl.querySelectorAll('details[data-details-id]').forEach((det) => {
+      det.addEventListener('toggle', () => {
+        state.openDetails[det.getAttribute('data-details-id')] = det.open;
+      });
     });
 
     const printBtn = rootEl.querySelector('#btn-print');
