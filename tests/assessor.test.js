@@ -354,3 +354,32 @@ test('C3 & C4: external_non_critical triggers DOR-09 (not DOR-06), external_crit
   const dor10 = mrmData.requirements_delta.find((r) => r.id === 'DOR-10');
   assert.equal(dor10.type, 'Design');
 });
+
+test('C5: Art. 25 role-flip scoped to High-Risk and fine-tuning requires Art. 3(23) assessment', () => {
+  const nonHrMod = assessor.evaluateUseCase({
+    ...g7Complete(),
+    gate_5_role: 'vendor_modified'
+  }, mrmData);
+  assert.equal(nonHrMod.art25Flip, false);
+  assert.match(nonHrMod.aiActRole, /not triggered/i);
+
+  const hrFineTune = assessor.evaluateUseCase({
+    ...g6Complete(),
+    gate_5_role: 'vendor_finetuned',
+    gate_8_dora_hosting: 'external_critical'
+  }, mrmData);
+  assert.equal(hrFineTune.art25Flip, false);
+  assert.match(hrFineTune.aiActRole, /3\(23\)/);
+
+  const hrRepurpose = assessor.evaluateUseCase({
+    ...g6Complete(),
+    gate_5_role: 'vendor_rebranded_repurposed',
+    gate_8_dora_hosting: 'external_critical'
+  }, mrmData);
+  assert.equal(hrRepurpose.art25Flip, true);
+  assert.match(hrRepurpose.aiActRole, /Provider Flip/i);
+
+  const g6Md = fs.readFileSync(path.join(__dirname, '..', '03_worked_examples_ai_dora.md'), 'utf8');
+  assert.match(g6Md, /Arts\.\s*3\(23\)\s*and\s*43\(4\)/i);
+  assert.match(g6Md, /may trigger/i);
+});

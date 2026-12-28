@@ -105,7 +105,8 @@
       options: [
         { value: 'in_house', label: 'Built in-house by the Bank', hint: 'Bank is both Provider and Deployer.' },
         { value: 'vendor_as_is', label: 'Third-party vendor / API / cloud LLM used as intended', hint: 'Bank acts as Deployer; vendor remains Provider.' },
-        { value: 'vendor_modified', label: 'Vendor model rebranded, repurposed, or fine-tuned on Bank data', hint: 'Triggers Art. 25 risk — flips Bank from Deployer → Provider.' }
+        { value: 'vendor_finetuned', label: 'Vendor model fine-tuned / customised on Bank data (same intended purpose)', hint: 'May trigger Art. 25(1)(b) ONLY if it constitutes a substantial modification under Art. 3(23).' },
+        { value: 'vendor_rebranded_repurposed', label: 'Vendor model rebranded or intended purpose expanded into High-Risk', hint: 'Triggers Art. 25(1)(a)/(c) — flips Bank from Deployer → Provider for High-Risk AI.' }
       ]
     },
     {
@@ -413,12 +414,15 @@
 
     // Gate 5: Value-chain role
     const tMod = tRole.replace(/\b(?:no\s+plans?\s+to|will\s+not|won't|do\s+not|don't|does\s+not|doesn't|never|without|no|not)(?:\s+\w+){0,2}\s+(?:fine[- ]tun\w*|rebrand\w*|repurpos\w*|substantially\s+modif\w*|expand\w*\s+(?:its\s+)?intended\s+purpose)(?:\s+(?:or|and|nor)\s+(?:fine[- ]tun\w*|rebrand\w*|repurpos\w*|substantially\s+modif\w*|expand\w*\s+(?:its\s+)?intended\s+purpose))*/gi, ' ');
-    const vendorMod = /\b(fine[- ]tun\w*|rebrand\w*|repurpos\w*|substantially\s+modif\w*|expand\w*\s+(?:its\s+)?intended\s+purpose)\b/i.test(tMod) &&
-      /\b(vendor|third[- ]party|saas|purchased|bought|off[- ]the[- ]shelf|bedrock|claude|openai)\b/i.test(tRole);
+    const hasVendorRef = /\b(vendor|third[- ]party|saas|purchased|bought|off[- ]the[- ]shelf|bedrock|claude|openai)\b/i.test(tRole);
+    const vendorRebrandRepurpose = /\b(rebrand\w*|repurpos\w*|expand\w*\s+(?:its\s+)?intended\s+purpose|put\s+(?:our|the\s+bank's)\s+name)\b/i.test(tMod) && hasVendorRef;
+    const vendorFineTune = /\b(fine[- ]tun\w*|substantially\s+modif\w*)\b/i.test(tMod) && hasVendorRef;
     const vendorAsIs = /\b(vendor|third[- ]party|saas|commercial\s+llm\s+api|external\s+.*api|gpai\s+provider|off[- ]the[- ]shelf|purchased|aws\s+bedrock|bedrock|claude\s+code|azure\s+openai|vertex\s+ai)\b/i.test(tRole);
     const inHouse = /\b(in[- ]house|built\s+(?:and\s+hosted\s+)?internally|developed\s+internally)\b/i.test(tRole);
-    if (vendorMod) {
-      record('gate_5_role', 'vendor_modified', ['Detected vendor model fine-tuning / repurposing (Art. 25 role-flip signal)']);
+    if (vendorRebrandRepurpose) {
+      record('gate_5_role', 'vendor_rebranded_repurposed', ['Detected vendor model rebranding / repurposing / intended-purpose expansion (Art. 25(1)(a)/(c) signal)']);
+    } else if (vendorFineTune) {
+      record('gate_5_role', 'vendor_finetuned', ['Detected vendor model fine-tuning (assess against Art. 3(23) substantial modification — not an automatic flip)']);
     } else if (inHouse && !vendorAsIs) {
       record('gate_5_role', 'in_house', ['Detected in-house Bank development']);
     } else if (vendorAsIs) {
@@ -568,7 +572,7 @@
           {
             id: 'raw_pii_to_cloud',
             label: 'Raw loan / borrower records or confidential credit files sent into the LLM',
-            hint: 'Escalates DORA to HIGH — mandates EU residency, zero-retention & no-training clauses.',
+            hint: 'Escalates DORA to HIGH — triggers statutory Art. 30(2)/(3) & Bank-standard DOR-10 (zero-retention, no-training, EU residency preference).',
             maps: { addFlags: ['confidential_external_api'], gate_8_dora_hosting: 'external_critical' }
           }
         ]
@@ -636,7 +640,8 @@
         options: [
           { id: 'inhouse_internal', label: 'Built in-house on Bank infrastructure', hint: 'No external SaaS or commercial LLM API.', maps: { gate_5_role: 'in_house', gate_8_dora_hosting: 'internal_critical' } },
           { id: 'external_api_as_is', label: 'External cloud LLM / SaaS used as provided', hint: 'e.g., AWS Bedrock, OpenAI, Gemini, or vendor SaaS.', maps: { gate_5_role: 'vendor_as_is', gate_8_dora_hosting: 'external_critical' } },
-          { id: 'vendor_finetuned', label: 'Vendor model fine-tuned or repurposed on Bank data', hint: 'Can flip Bank into Provider role under Art. 25.', maps: { gate_5_role: 'vendor_modified', gate_8_dora_hosting: 'external_critical' } }
+          { id: 'vendor_finetuned', label: 'Vendor model fine-tuned on Bank data (same intended purpose)', hint: 'May trigger Art. 25(1)(b) if it is a substantial modification under Art. 3(23).', maps: { gate_5_role: 'vendor_finetuned', gate_8_dora_hosting: 'external_critical' } },
+          { id: 'vendor_repurposed', label: 'Vendor model rebranded or intended purpose expanded into High-Risk', hint: 'Triggers Art. 25(1)(a)/(c) Provider role-flip for High-Risk AI.', maps: { gate_5_role: 'vendor_rebranded_repurposed', gate_8_dora_hosting: 'external_critical' } }
         ]
       });
     }
@@ -1055,17 +1060,50 @@
     if (roleAns === 'in_house') {
       aiActRole = 'Provider + Deployer';
       ruleTrace.push('Gate 5: Built in-house → Bank is both Provider and Deployer.');
-    } else if (roleAns === 'vendor_modified') {
-      art25Flip = true;
-      aiActRole = 'Deployer → Provider Flip (Art. 25)';
-      ruleTrace.push('Gate 5: Vendor model rebranded, repurposed, or fine-tuned → Art. 25 flips Bank from Deployer to Provider.');
+    } else if (roleAns === 'vendor_rebranded_repurposed' || roleAns === 'vendor_modified') {
       if (isHighRisk) {
+        art25Flip = true;
+        aiActRole = 'Deployer → Provider Flip (Art. 25(1))';
+        ruleTrace.push('Gate 5: High-Risk vendor model rebranded or repurposed → Art. 25(1) flips Bank from Deployer to Provider.');
         addUnique(reqIds, ['AIR-24']);
         warnings.push({
           severity: 'critical',
-          title: 'Article 25 Role-Flip Triggered: Bank Becomes Provider',
-          detail: 'Fine-tuning on internal data, rebranding, or expanding the intended purpose of a third-party High-Risk AI system flips the Bank from Deployer to Provider — inheriting Annex IV docs, Instructions for Use, Annex VI conformity assessment, Art. 49 registration, and 10-year retention.',
-          citation: 'AIA Art. 25 · v2.0 §15.2.8 · [AIR-24]'
+          title: 'Article 25(1) Role-Flip Triggered: Bank Becomes Provider',
+          detail: 'Rebranding (Art. 25(1)(a)) or changing the intended purpose so a system becomes High-Risk (Art. 25(1)(c)) flips the Bank from Deployer to Provider — inheriting Annex IV docs, Instructions for Use, Annex VI conformity assessment, Art. 49 registration, and 10-year retention.',
+          citation: 'AIA Art. 25(1) · v2.0 §15.2.8 · [AIR-24]'
+        });
+      } else {
+        art25Flip = false;
+        aiActRole = 'Deployer (Art. 25(1) not triggered on stated facts)';
+        ruleTrace.push('Gate 5: Vendor modification/repurposing on non-high-risk system → Art. 25(1) not triggered on stated facts; recheck under Art. 25(1)(c) if intended purpose changes.');
+        warnings.push({
+          severity: 'info',
+          title: 'Art. 25(1) Not Triggered on Stated Non-High-Risk Facts',
+          detail: 'Article 25(1) applies only to high-risk AI systems (or changes turning a system into high-risk under Art. 25(1)(c)). Recheck if the intended purpose is later expanded into Annex III.',
+          citation: 'AIA Art. 25(1)(c) · v2.0 §15.2.8'
+        });
+      }
+    } else if (roleAns === 'vendor_finetuned') {
+      if (isHighRisk) {
+        art25Flip = false;
+        aiActRole = 'Deployer — Assess Art. 25(1)(b) / Art. 3(23)';
+        ruleTrace.push('Gate 5: High-Risk vendor model fine-tuned only → may trigger Art. 25(1)(b); assess against Art. 3(23) substantial modification.');
+        addUnique(reqIds, ['AIR-24']);
+        warnings.push({
+          severity: 'warning',
+          title: 'Fine-Tuning May Trigger Article 25(1)(b) — Assess Against Art. 3(23)',
+          detail: 'Fine-tuning a vendor high-risk AI system is NOT automatically a substantial modification. Assess whether the change affects compliance with Chapter III or modifies the intended purpose under Art. 3(23).',
+          citation: 'AIA Art. 25(1)(b) · Art. 3(23) · v2.0 §15.2.8 · [AIR-24]'
+        });
+      } else {
+        art25Flip = false;
+        aiActRole = 'Deployer (Art. 25(1) not triggered on stated facts)';
+        ruleTrace.push('Gate 5: Fine-tuning on non-high-risk vendor system → Art. 25(1) not triggered on stated facts; recheck if purpose changes.');
+        warnings.push({
+          severity: 'info',
+          title: 'Art. 25(1) Not Triggered on Stated Non-High-Risk Facts',
+          detail: 'Fine-tuning a non-high-risk vendor system does not trigger Art. 25(1) unless the intended purpose changes so that the system becomes high-risk (Art. 25(1)(c)).',
+          citation: 'AIA Art. 25(1)(c) · v2.0 §15.2.8'
         });
       }
     } else if (roleAns === 'vendor_as_is' && gpaiAns === 'direct_interaction_gpai') {
