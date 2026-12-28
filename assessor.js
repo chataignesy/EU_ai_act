@@ -2736,21 +2736,18 @@
         state.fallbackQuestions = [];
         state.gateProvenance = nextProv;
         const missing = getMissingRelevantGates(state.answers);
+        state.awaitingConfirmation = true;
+        state.showReport = false;
+        state.gatesExpanded = true;
         if (allConflicts.length > 0) {
           state.projectSummary = `Clarified offline with ${allConflicts.length} conflict(s) preserved at higher risk for review.`;
-          state.awaitingConfirmation = true;
-          state.showReport = false;
-          state.gatesExpanded = true;
+        } else if (missing.length > 0) {
+          state.projectSummary = `Clarified offline with ${missing.length} unanswered question(s) — review before seeing the result.`;
         } else {
-          state.projectSummary = missing.length > 0
-            ? `Clarified offline with ${missing.length} unanswered gate(s) marked UNDETERMINED.`
-            : 'Clarified offline and mapped across all relevant gates.';
-          state.awaitingConfirmation = false;
-          state.showReport = true;
-          state.gatesExpanded = missing.length > 0;
+          state.projectSummary = 'Clarified offline — review your proposed answers before seeing the result.';
         }
         render();
-        const el = document.getElementById(state.awaitingConfirmation ? 'step-2-confirm' : 'step-3-report');
+        const el = document.getElementById('step-2-confirm');
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
     }
