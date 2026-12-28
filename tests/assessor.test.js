@@ -266,3 +266,31 @@ test('B3: corporate creditworthiness is corporate_only; bare creditworthiness is
   const retail = assessor.extractSignals('ML model evaluating creditworthiness of retail consumers');
   assert.equal(retail.gate_3_natural_person_credit.value, 'yes');
 });
+
+test('B4: CV screening tool is outside scope and non-5(b) labels never say Minimal Risk', () => {
+  const text = 'In-house CV-screening tool for hiring candidates';
+  const sig = assessor.extractSignals(text);
+  assert.equal(sig.gate_3_natural_person_credit.value, 'out_of_domain');
+  const v = assessor.evaluateUseCase({
+    ...emptyAnswers(),
+    gate_1_scope: 'ai_ml',
+    gate_2_prohibited: 'no',
+    gate_3_natural_person_credit: sig.gate_3_natural_person_credit.value,
+    gate_8_dora_hosting: 'internal_low'
+  }, mrmData);
+  assert.equal(v.aiActTier, "OUTSIDE THIS TOOL'S SCOPE — Needs Separate Assessment");
+  assert.equal(v.aiActLevel, 'OUT_OF_DOMAIN');
+  assert.equal(v.mrmTier, 'Separate Assessment Required');
+
+  const corp = assessor.evaluateUseCase({
+    ...g6Complete(),
+    gate_3_natural_person_credit: 'corporate_only',
+    gate_4_fraud_derogation: null
+  }, mrmData);
+  assert.doesNotMatch(corp.aiActTier, /MINIMAL RISK/i);
+  assert.match(corp.aiActTier, /Not High-Risk under Annex III 5\(b\)/i);
+
+  const g7 = assessor.evaluateUseCase(g7Complete(), mrmData);
+  assert.doesNotMatch(g7.aiActTier, /LIMITED RISK/i);
+  assert.match(g7.aiActTier, /Not High-Risk under Annex III 5\(b\)/i);
+});

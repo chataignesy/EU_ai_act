@@ -77,7 +77,8 @@
       options: [
         { value: 'yes', label: 'Yes — natural persons (retail / sole proprietors)', hint: 'Candidate Annex III, Point 5(b) High-Risk creditworthiness AI.' },
         { value: 'corporate_only', label: 'Corporate / legal entities only', hint: 'No natural-person credit scoring; governed primarily by prudential CRR/MRM & DORA.' },
-        { value: 'no', label: 'No creditworthiness or credit scoring', hint: 'E.g., internal data-vetting / coding tool, policy RAG, or standalone fraud monitoring.' }
+        { value: 'no', label: 'No creditworthiness or credit scoring', hint: 'E.g., internal data-vetting / coding tool, policy RAG, or standalone fraud monitoring.' },
+        { value: 'out_of_domain', label: 'Non-credit Annex III domain (HR, biometric, education, health, etc.)', hint: 'Outside this credit-MRM tool’s scope — requires a separate AI Act assessment.' }
       ]
     },
     {
@@ -321,6 +322,12 @@
     return best;
   }
 
+  function detectOutOfDomainUseCase(text) {
+    const s = String(text || '');
+    const m = s.match(/\b(cv[- ]?screening|resume\s+screening|hiring|recruit(?:ment|ing)|job\s+applicants?|employee\s+(?:monitoring|promotion|evaluation|termination)|biometric\s+identif\w*|facial\s+recognition|education\s+(?:grading|admissions?)|exam\s+scoring|medical\s+diagnos\w*|clinical\s+decision|triage|law\s+enforcement|migration|asylum|border\s+control|judicial|sentencing)\b/i);
+    return m ? m[0] : null;
+  }
+
   function extractSignals(rawText) {
     const t = String(rawText || '').trim();
     const lc = t.toLowerCase();
@@ -373,7 +380,10 @@
     const corpSignal = /\b(corporates?|large\s+corporates?|legal\s+entit(?:y|ies)|wholesale|sovereigns?|banks?\s+portfolio|institutional\s+borrowers?)\b/i.test(t);
     const creditConcept = /\b(creditworthiness|credit\s+scor(?:e|ing)|underwriting|loan\s+approvals?|approv(?:e|ing|ed)\s+(?:or\s+reject(?:ing)?\s+)?(?:personal|consumer|retail|mortgage)\s+loans?|approv(?:e|ing)\s*\/\s*reject(?:ing)?\s+(?:applicants?|borrowers?)|automated\s+credit\s+decisions?)\b/i.test(t);
     const retailCredit = (naturalPersonSignal && creditConcept) || /\b(retail\s+mortgage|mortgage\s+applicants?|consumer\s+loans?|personal\s+loans?|sole\s+proprietors?)\b/i.test(t);
-    if (isDevVetting && !retailCredit) {
+    const outOfDomainTerm = detectOutOfDomainUseCase(t);
+    if (outOfDomainTerm && !retailCredit) {
+      record('gate_3_natural_person_credit', 'out_of_domain', [`Detected non-credit domain ("${outOfDomainTerm}") outside this credit-MRM tool’s Annex III 5(b) scope`]);
+    } else if (isDevVetting && !retailCredit) {
       record('gate_3_natural_person_credit', 'no', ['Data-vetting / QA tool supports model development rather than scoring retail borrowers directly']);
     } else if (corpOnlyExplicit || (corpSignal && !naturalPersonSignal)) {
       record('gate_3_natural_person_credit', 'corporate_only', ['Detected corporate / wholesale / legal-entity scope (no natural persons)']);
@@ -907,6 +917,34 @@
       };
     }
 
+    if (natCredit === 'out_of_domain') {
+      ruleTrace.push('Gate 3: Non-credit domain (e.g., HR/recruitment, biometric, education, medical, justice) → outside this credit-MRM tool’s scope.');
+      warnings.push({
+        severity: 'warning',
+        title: "Outside This Tool's Scope — Separate AI Act Assessment Required",
+        detail: 'This tool only evaluates Annex III Point 5(b) (creditworthiness of natural persons) and credit-supporting MRM/DORA obligations. Non-credit domains such as recruitment/CV screening (Annex III Point 4), biometrics, education, medical, or law enforcement require a separate AI Act classification.',
+        citation: 'AIA Annex III (Points 1–8) · Scope: Credit Risk MRM (Option A)'
+      });
+      return {
+        aiActTier: "OUTSIDE THIS TOOL'S SCOPE — Needs Separate Assessment",
+        aiActLevel: 'OUT_OF_DOMAIN',
+        aiActRole: 'Separate Assessment Required',
+        art25Flip: false,
+        doraLevel,
+        mrmTier: 'Separate Assessment Required',
+        quadrant: 'OOS',
+        isComplete,
+        missingGates,
+        deadlines: { liveToday, dueDec2027 },
+        warnings,
+        triggeredReqIds: reqIds,
+        triggeredBridgeIds: bridgeIds,
+        triggeredKriIds: kriIds,
+        triggeredTestTypes: 'none',
+        ruleTrace
+      };
+    }
+
     if (scope !== null && prohibited === 'no') {
       addUnique(reqIds, ['AIR-10', 'AIR-11', 'SKL-05']);
       addUnique(liveToday, [
@@ -936,7 +974,7 @@
           citation: 'AIA Annex III 5(b) · Art. 6(4) · [AIR-01]'
         });
       } else if (fraudGate === 'non_material_support') {
-        aiActTier = 'MINIMAL RISK (Art. 6(3) Derogation)';
+        aiActTier = 'Not High-Risk under Annex III 5(b) — Art. 6(3) Derogation (other areas not assessed)';
         aiActLevel = 'LOWER';
         addUnique(reqIds, ['AIR-01']);
         ruleTrace.push('Gate 4: Narrow non-profiling preparatory task → document Art. 6(3) derogation under Art. 6(4) prior to use.');
@@ -977,7 +1015,7 @@
         citation: 'AIA Annex III 5(b) · [AIR-01]'
       });
     } else if (natCredit === 'corporate_only') {
-      aiActTier = 'MINIMAL RISK (Outside Annex III 5(b))';
+      aiActTier = 'Not High-Risk under Annex III 5(b) — Corporate Only (other Annex III areas not assessed)';
       aiActLevel = 'LOWER';
       ruleTrace.push('Gate 3: Corporate / legal entities only → outside Annex III 5(b) (natural persons). Prudential CRR/RTS-AM controls govern.');
       warnings.push({
@@ -993,13 +1031,13 @@
     } else if (fraudGate === null) {
       ruleTrace.push('Gate 4: Unanswered — fraud carve-out / profiling check cannot be determined.');
     } else if (gpaiAns === 'direct_interaction_gpai' || gpaiAns === 'direct_interaction_only' || gpaiAns === 'synthetic_content' || scope === 'genai_rag') {
-      aiActTier = 'LIMITED RISK (Art. 50 / GPAI)';
+      aiActTier = 'Art. 50 / GPAI Applicable — Not High-Risk under Annex III 5(b) (other areas not assessed)';
       aiActLevel = 'LOWER';
-      ruleTrace.push('Gate 6: Direct AI interaction / synthetic content / GPAI backbone without Annex III credit scoring → LIMITED RISK (Art. 50).');
+      ruleTrace.push('Gate 6: Direct AI interaction / synthetic content / GPAI backbone without Annex III 5(b) credit scoring.');
     } else {
-      aiActTier = 'MINIMAL RISK (AI System)';
+      aiActTier = 'Not High-Risk under Annex III 5(b) (other Annex III areas not assessed)';
       aiActLevel = 'LOWER';
-      ruleTrace.push('Gate 3/6: In-scope AI system outside Annex III 5(b) and Art. 50.');
+      ruleTrace.push('Gate 3/6: In-scope AI system outside Annex III 5(b) and Art. 50; other Annex III areas not assessed by this tool.');
     }
 
     if (prohibited === null && aiActLevel === 'LOWER') {
@@ -1496,7 +1534,7 @@
 
   function verdictToneAi(level) {
     if (level === 'PROHIBITED') return 'verdict-critical';
-    if (level === 'REVIEW_REQUIRED') return 'verdict-amber';
+    if (level === 'REVIEW_REQUIRED' || level === 'OUT_OF_DOMAIN') return 'verdict-amber';
     if (level === 'HIGH') return 'verdict-high';
     if (level === 'LOWER') return 'verdict-amber';
     return 'verdict-neutral';
