@@ -2089,10 +2089,103 @@ code, .mono {
   .verdict-grid { grid-template-columns: 1fr; }
 }
 
+.print-only { display: none; }
+
+.composer-label {
+  display: block;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.question-fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.question-legend {
+  width: 100%;
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.req-pill-btn,
+.chip,
+.quick-chip,
+.filter-btn,
+.toggle-pill {
+  min-height: 28px;
+  min-width: 28px;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--l1-accent);
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .btn-primary,
+  .btn-secondary,
+  .tab-btn,
+  .gate-option,
+  .preset-card-btn,
+  .seg-btn,
+  .conn-pill {
+    min-height: 44px;
+  }
+}
+
 @media print {
-  .no-print, .sticky-controls, .drawer-backdrop, .inspector-drawer { display: none !important; }
-  body { background: #FFFFFF; }
-  .card-panel, .verdict-card, .check-item { break-inside: avoid; box-shadow: none; }
+  .no-print,
+  .top-header,
+  .site-footer,
+  .chat-intake-card,
+  #step-2-confirm,
+  .sticky-controls,
+  .layer-bar,
+  .sticky-tabs,
+  .drawer-backdrop,
+  .inspector-drawer { display: none !important; }
+  .print-only { display: block !important; }
+  body { background: #FFFFFF; color: #0F172A; }
+  .container, .main-content { max-width: 100%; padding: 0; margin: 0; }
+  .print-meta-box {
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: var(--fs-xs);
+    line-height: 1.45;
+    background: #F8FAFC;
+  }
+  .print-meta-box > div { margin-bottom: 4px; }
+  .print-meta-box > div:last-child { margin-bottom: 0; }
+  .print-disclaimer { border-top: 1px solid #CBD5E1; padding-top: 4px; margin-top: 6px; color: #334155; }
+  .card-panel,
+  .verdict-card,
+  .check-item,
+  .warn-box,
+  .top-actions-card,
+  .list-box,
+  .bridge-card,
+  .quad-card,
+  .open-legal-item,
+  .print-meta-box,
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none;
+  }
+  summary, h2, h3, h4 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
 }
 
 /* ==========================================================================

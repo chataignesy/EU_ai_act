@@ -1769,11 +1769,11 @@
   // =========================================================================
   const DEFAULT_MODELS = { gemini_api: 'gemini-2.5-flash', openai_api: 'gpt-4o-mini' };
   const BACKEND_LABELS = {
-    agy_cli: 'Gemini / Antigravity (agy CLI)',
-    claude_cli: 'Claude Subscription (CLI)',
-    gemini_api: 'Google Gemini API Key',
-    openai_api: 'OpenAI API Key',
-    offline: 'Offline Guided (no server)'
+    agy_cli: 'Gemini / Antigravity subscription',
+    claude_cli: 'Claude subscription',
+    gemini_api: 'Google Gemini API key',
+    openai_api: 'OpenAI API key',
+    offline: 'Works offline (guided questions)'
   };
 
   const state = {
@@ -2292,34 +2292,39 @@
     if (!state.connOpen) return '';
     const b = state.proxyConfig.backends || {};
     const options = [
-      { id: 'agy_cli', label: 'Gemini / Antigravity (agy CLI)', avail: Boolean(state.proxyConfig.available && b.agy_cli), note: b.agy_cli ? 'Detected on PATH' : 'Start server.py with agy CLI' },
-      { id: 'claude_cli', label: 'Claude Subscription (CLI)', avail: Boolean(state.proxyConfig.available && b.claude_cli), note: b.claude_cli ? 'Detected on PATH' : 'Start server.py with claude CLI' },
-      { id: 'gemini_api', label: 'Google Gemini API Key', avail: true, note: b.gemini_api ? '.env key loaded' : 'Enter key below (sessionStorage)' },
-      { id: 'openai_api', label: 'OpenAI API Key', avail: true, note: b.openai_api ? '.env key loaded' : 'Enter key below (sessionStorage)' },
-      { id: 'offline', label: 'Offline Context-Aware Guided', avail: true, note: 'Zero server / zero key fallback' }
+      { id: 'agy_cli', label: 'Gemini / Antigravity subscription', avail: Boolean(state.proxyConfig.available && b.agy_cli), note: b.agy_cli ? 'Ready locally · sends text to Google via local agy CLI' : 'Start server.py with agy CLI installed' },
+      { id: 'claude_cli', label: 'Claude subscription', avail: Boolean(state.proxyConfig.available && b.claude_cli), note: b.claude_cli ? 'Ready locally · sends text to Anthropic via local claude CLI' : 'Start server.py with claude CLI installed' },
+      { id: 'gemini_api', label: 'Google Gemini API key', avail: true, note: b.gemini_api ? 'Key loaded · sends text to Google Gemini API' : 'Sends text to Google Gemini API (key kept in session only)' },
+      { id: 'openai_api', label: 'OpenAI API key', avail: true, note: b.openai_api ? 'Key loaded · sends text to OpenAI API' : 'Sends text to OpenAI API (key kept in session only)' },
+      { id: 'offline', label: 'Works offline (guided questions)', avail: true, note: 'Nothing leaves your browser — local rules and guided questions' }
     ];
     const showKeyFields = state.selectedBackend === 'gemini_api' || state.selectedBackend === 'openai_api';
     return `
       <div class="conn-popover no-print">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <strong class="popover-title">Connection settings</strong>
-          <button type="button" class="btn-ghost" id="btn-close-conn" style="padding:2px 6px;">Done</button>
+          <button type="button" class="btn-ghost" id="btn-close-conn" style="padding:4px 8px;">Done</button>
         </div>
-        <div class="conn-options">
-          ${options.map((o) => `
-            <label class="gate-option ${state.selectedBackend === o.id ? 'selected' : ''}" style="${o.avail ? '' : 'opacity:0.55;'}">
-              <input type="radio" name="backend_choice" data-backend="${esc(o.id)}" value="${esc(o.id)}" ${state.selectedBackend === o.id ? 'checked' : ''} ${o.avail ? '' : 'disabled'} />
-              <div>
-                <div class="gate-opt-label">${esc(o.label)}</div>
-                <div class="gate-opt-hint">${esc(o.note)}</div>
-              </div>
-            </label>
-          `).join('')}
-        </div>
+        <fieldset class="question-fieldset">
+          <legend class="sr-only">Choose how to run the intake assistant</legend>
+          <div class="conn-options">
+            ${options.map((o) => `
+              <label class="gate-option ${state.selectedBackend === o.id ? 'selected' : ''}" style="${o.avail ? '' : 'opacity:0.55;'}">
+                <input type="radio" name="backend_choice" data-backend="${esc(o.id)}" value="${esc(o.id)}" ${state.selectedBackend === o.id ? 'checked' : ''} ${o.avail ? '' : 'disabled'} />
+                <div>
+                  <div class="gate-opt-label">${esc(o.label)}</div>
+                  <div class="gate-opt-hint">${esc(o.note)}</div>
+                </div>
+              </label>
+            `).join('')}
+          </div>
+        </fieldset>
         ${showKeyFields ? `
           <div class="api-config-bar" style="margin-top:10px;">
+            <label for="api-model" class="sr-only">Model ID</label>
             <input type="text" id="api-model" class="select-input mono" value="${esc(state.apiModels[state.selectedBackend] || DEFAULT_MODELS[state.selectedBackend] || '')}" placeholder="Model ID" style="width:170px;" />
-            <input type="password" id="api-key" class="select-input" value="${esc(state.apiKeys[state.selectedBackend] || '')}" placeholder="${b[state.selectedBackend] ? 'Using .env key (optional override)' : 'Paste API key (sessionStorage only)'}" style="min-width:220px;flex:1;" />
+            <label for="api-key" class="sr-only">API key</label>
+            <input type="password" id="api-key" class="select-input" value="${esc(state.apiKeys[state.selectedBackend] || '')}" placeholder="${b[state.selectedBackend] ? 'Using .env key (optional override)' : 'Paste API key (kept in this browser session only)'}" style="min-width:220px;flex:1;" />
           </div>
         ` : ''}
       </div>
@@ -2404,8 +2409,8 @@
           const picked = state.fallbackSelections[q.id] || '';
           const isUnansweredErr = state.fallbackAttempted && !picked;
           return `
-            <div class="clarify-card ${isUnansweredErr ? 'clarify-card-error' : ''}" data-clarify-card="${esc(q.id)}">
-              <div class="clarify-title">${esc(q.title)}</div>
+            <fieldset class="clarify-card question-fieldset ${isUnansweredErr ? 'clarify-card-error' : ''}" data-clarify-card="${esc(q.id)}">
+              <legend class="clarify-title question-legend">${esc(q.title)}</legend>
               <div class="clarify-sub">${esc(q.subtitle)}</div>
               ${isUnansweredErr ? '<div class="field-error" role="alert">Please choose an option (or "Don\'t know / not yet decided").</div>' : ''}
               <div class="gate-options">
@@ -2416,7 +2421,7 @@
                   </label>
                 `).join('')}
               </div>
-            </div>
+            </fieldset>
           `;
         }).join('')}
       </div>
@@ -2432,7 +2437,7 @@
       : 'Reply naturally (or click quick-answer pills above)...';
 
     return `
-      <section class="card-panel assessor-card">
+      <section class="card-panel assessor-card chat-intake-card no-print">
         <div class="assessor-card-head">
           <div>
             <h2>Intake Assistant</h2>
@@ -2455,6 +2460,7 @@
 
         ${(composerActive || (live && state.showReport)) ? `
           <div class="reply-composer no-print">
+            <label for="chat-input" class="composer-label">${state.messages.length === 0 ? 'Describe your project' : 'Your reply'}</label>
             <textarea id="chat-input" class="assessor-textarea" rows="${state.messages.length === 0 ? 3 : 2}" placeholder="${esc(placeholder)}" ${state.loading ? 'disabled' : ''}>${esc(state.messages.length === 0 ? state.draftInput : state.replyInput)}</textarea>
             <div class="assessor-actions" style="margin-top:8px;">
               <button type="button" class="btn-primary" id="btn-send" ${state.loading ? 'disabled' : ''}>
@@ -2504,16 +2510,16 @@
       }).join('');
       const ev = ext && ext.evidence && ext.evidence.length ? `<div class="gate-evidence">${esc(ext.evidence.join(' · '))}</div>` : '';
       return `
-        <div class="gate-card">
-          <div class="gate-head">
-            <div><span class="gate-num">Question ${g.number}</span><span class="gate-title">${esc(g.plainTitle || g.title)}</span></div>
+        <fieldset class="gate-card question-fieldset">
+          <legend class="gate-head question-legend">
+            <span><span class="gate-num">Question ${g.number}</span><span class="gate-title">${esc(g.plainTitle || g.title)}</span></span>
             <span class="badge ${prov === 'unset' ? 'badge-dora' : prov === 'overridden' ? 'badge-netnew' : 'badge-ai'}">${esc(prov)}</span>
-          </div>
+          </legend>
           <div class="gate-q">${esc(g.question)}</div>
           ${ev}
           <div class="gate-options">${optsHtml}</div>
           <div class="gate-cite mono">${esc(g.citation)} · <span class="text-muted">G${g.number}</span></div>
-        </div>
+        </fieldset>
       `;
     }).join('');
     return `
@@ -2565,13 +2571,13 @@
           }).join('');
           const ev = ext && ext.evidence && ext.evidence.length ? `<div class="gate-evidence">${esc(ext.evidence.join(' · '))}</div>` : '';
           return `
-            <div class="gate-card">
-              <div class="gate-head"><div><span class="gate-num">Question ${g.number}</span><span class="gate-title">${esc(g.plainTitle || g.title)}</span></div></div>
+            <fieldset class="gate-card question-fieldset">
+              <legend class="gate-head question-legend"><span><span class="gate-num">Question ${g.number}</span><span class="gate-title">${esc(g.plainTitle || g.title)}</span></span></legend>
               <div class="gate-q">${esc(g.question)}</div>
               ${ev}
               <div class="gate-options">${optsHtml}</div>
               <div class="gate-cite mono">${esc(g.citation)} · <span class="text-muted">G${g.number}</span></div>
-            </div>
+            </fieldset>
           `;
         }).join('')}
       </div>
@@ -2798,6 +2804,20 @@
         ${missingGuidanceHtml}
     `;
 
+    const firstUserMsg = state.messages.find((m) => m.role === 'user');
+    const printDate = new Date().toISOString().slice(0, 10);
+    const printMetaHtml = `
+      <div class="print-only print-meta-box">
+        <div><strong>Assessment date:</strong> ${esc(printDate)} &middot; <strong>Source:</strong> MRM Framework v2.0 Use-Case Assessor</div>
+        ${firstUserMsg ? `<div><strong>Project description:</strong> ${esc(firstUserMsg.text)}</div>` : ''}
+        <div><strong>Answer sources:</strong> ${getRelevantGates(state.answers).map((gid) => {
+          const g = GATES.find((x) => x.id === gid);
+          return g ? `Q${g.number}=${esc(provLabel(state.gateProvenance[g.id]))}` : '';
+        }).filter(Boolean).join(', ')}</div>
+        <div class="print-disclaimer"><strong>Notice:</strong> Informational architectural reference only. Not legal or regulatory advice.</div>
+      </div>
+    `;
+
     return `
       <section class="card-panel assessor-card report-section" id="step-3-report">
         <div class="assessor-card-head">
@@ -2808,6 +2828,7 @@
           <div class="no-print"><button type="button" class="btn-primary" id="btn-print">Print / Save as PDF</button></div>
         </div>
 
+        ${printMetaHtml}
         ${presetNoticeHtml}
 
         <div class="verdict-summary-banner">${esc(summaryText)}</div>
@@ -2953,8 +2974,19 @@
 
     rootEl.querySelectorAll('[data-backend]').forEach((inp) => {
       inp.addEventListener('change', () => {
-        state.selectedBackend = inp.value;
+        const chosen = inp.value;
+        state.selectedBackend = chosen;
         state.error = '';
+        state.errorDetail = '';
+        const b = state.proxyConfig.backends || {};
+        const needsKeyInput = (chosen === 'gemini_api' || chosen === 'openai_api') && !b[chosen] && !resolveClientApiKey(state.apiKeys, chosen);
+        if (!needsKeyInput) {
+          state.connOpen = false;
+          render();
+          const btn = document.getElementById('btn-toggle-conn');
+          if (btn) btn.focus({ preventScroll: true });
+          return;
+        }
         render();
       });
     });
@@ -3193,7 +3225,32 @@
     });
 
     const printBtn = rootEl.querySelector('#btn-print');
-    if (printBtn) printBtn.addEventListener('click', () => window.print());
+    if (printBtn) {
+      printBtn.addEventListener('click', () => {
+        expandReportForPrint();
+        window.print();
+        setTimeout(restoreReportAfterPrint, 300);
+      });
+    }
+  }
+
+  let prePrintDetailsSnapshot = null;
+
+  function expandReportForPrint() {
+    const reportEl = document.getElementById('step-3-report');
+    if (!reportEl) return;
+    if (!prePrintDetailsSnapshot) {
+      prePrintDetailsSnapshot = Array.from(reportEl.querySelectorAll('details')).map((d) => ({ el: d, open: d.open }));
+    }
+    reportEl.querySelectorAll('details').forEach((d) => { d.open = true; });
+  }
+
+  function restoreReportAfterPrint() {
+    if (!prePrintDetailsSnapshot) return;
+    prePrintDetailsSnapshot.forEach(({ el, open }) => {
+      if (el && el.isConnected) el.open = open;
+    });
+    prePrintDetailsSnapshot = null;
   }
 
   async function detectProxy() {
@@ -3240,6 +3297,8 @@
       document.getElementById('drawer-close').addEventListener('click', closeDrawer);
       document.getElementById('drawer-backdrop').addEventListener('click', closeDrawer);
       document.addEventListener('keydown', handleDrawerKeydown);
+      window.addEventListener('beforeprint', expandReportForPrint);
+      window.addEventListener('afterprint', restoreReportAfterPrint);
       render();
     } catch (err) {
       document.getElementById('assessor-view').innerHTML = `
