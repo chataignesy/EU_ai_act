@@ -52,6 +52,7 @@ Three **Convergence Bridges** ensure one unified control satisfies both overlays
 | **AI Act — GPAI Provider Rules (Arts. 51–55)** | **2 August 2025** | **Live** |
 | **AI Act — Art. 50 Transparency** | **2 August 2026** *(legacy window ended 2 Dec 2026)* | **Live** |
 | **AI Act — Annex III High-Risk (incl. 5(b) creditworthiness)** | **2 December 2027** *(`AIA Art. 113(c)`, Digital Omnibus `Reg. (EU) 2026/1744`)* | **Build runway** |
+| **AI Act — Legacy High-Risk Systems (`Art. 111(2)`)** | Existing systems placed on market / put into service prior to application date *(not a blanket exemption: `Art. 5` still applies; significant design change triggers compliance; public-authority backstop 2 Aug 2030)* `[TO VERIFY: confirm exact consolidated post-Omnibus date wording in Art. 111(2)]` | **Transitional rule** |
 | **EBA GL SREP (`EBA/GL/2026/06`)** | **1 January 2027** | Benchmark baseline |
 
 ---

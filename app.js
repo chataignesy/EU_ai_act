@@ -168,7 +168,7 @@
       if (r.layer === 'dora') return state.showDora;
       return true;
     });
-    const newReqs = visibleReqs.filter((r) => r.id.match(/^(AIR-(1[0-9]|2[0-4])|DOR-0[1-8])$/));
+    const newReqs = visibleReqs.filter((r) => r.id.match(/^(AIR-(1\d|2\d)|DOR-\d{2})$/));
     const visibleKris = d.new_kris.filter((k) => isLayerVisible(k.layer));
     const visibleTests = d.new_validation_tests.filter((t) => isLayerVisible(t.layer));
     const activeBridges = state.showAiAct && state.showDora ? d.convergence_bridges.length : (state.showAiAct || state.showDora ? d.convergence_bridges.length : 0);

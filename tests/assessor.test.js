@@ -328,3 +328,10 @@ test('C1: AIR-12 triggers for non-high-risk AI under liveToday and no Art. 10(5)
     assert.doesNotMatch(content, /10\(5\)/, `Found stale 10(5) reference in ${rel}`);
   }
 });
+
+test('C2: high-risk verdicts include Art. 111(2) legacy caveat and AIR-25', () => {
+  const v = assessor.evaluateUseCase(g6Complete(), mrmData);
+  assert.ok(v.triggeredReqIds.includes('AIR-25'));
+  assert.ok(v.warnings.some((w) => /Art\. 111\(2\)/i.test(w.title) || /Art\. 111\(2\)/i.test(w.citation)));
+  assert.ok(v.warnings.some((w) => /not a blanket exemption/i.test(w.detail)));
+});

@@ -1085,9 +1085,15 @@
     }
 
     if (isHighRisk) {
-      addUnique(reqIds, ['AIR-02', 'AIR-03', 'AIR-04', 'AIR-05', 'AIR-06', 'AIR-07', 'AIR-08', 'AIR-09', 'AIR-18', 'AIR-20', 'AIR-22', 'AIR-24']);
+      addUnique(reqIds, ['AIR-02', 'AIR-03', 'AIR-04', 'AIR-05', 'AIR-06', 'AIR-07', 'AIR-08', 'AIR-09', 'AIR-18', 'AIR-20', 'AIR-22', 'AIR-24', 'AIR-25']);
       addUnique(kriIds, ['KRI-14', 'KRI-15', 'KRI-16', 'KRI-18']);
       addUnique(bridgeIds, ['bridge_1', 'bridge_3']);
+      warnings.push({
+        severity: 'info',
+        title: 'Legacy Systems Caveat (AIA Art. 111(2))',
+        detail: 'High-risk AI systems already placed on the market or put into service before the relevant application date are only subject to Chapter III if they undergo significant changes in their designs from that date onward. This is not a blanket exemption: Article 5 prohibitions still apply, and public-authority systems face a 2 August 2030 backstop. [TO VERIFY: confirm exact consolidated post-Omnibus date wording in Art. 111(2).]',
+        citation: 'AIA Art. 111(2) · v2.0 §15.2.9 · [AIR-25]'
+      });
       addUnique(dueDec2027, [
         'Annex III 5(b) Deployer duties: Art. 27 FRIA, Art. 26(2) human oversight, Art. 26(6) ≥6-mo logs, Art. 26(11) notice & Art. 86 explanation right',
         'Art. 73–74 serious AI incident reporting unified via Bridge 3'

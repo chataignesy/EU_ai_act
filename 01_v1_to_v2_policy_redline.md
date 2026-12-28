@@ -25,7 +25,7 @@
 | Ch. 12 | Implementation, use & overrides | `MAJOR UPDATE` | Art. 12 logging test; Art. 50 disclosure; Art. 86 explanation; anti-automation-bias floor | Art. 11 graceful degradation / manual fallback | `AIR-04`, `AIR-07`, `AIR-08`, `AIR-18`, `AIR-19`, `AIR-20`, `DOR-05` |
 | Ch. 13 | Ongoing monitoring | `MAJOR UPDATE` | Art. 72 post-market monitoring (closes `Art. 17(1)(h)`); fairness & GenAI drift; logs | Bridge 3: DORA incident trigger alignment | `AIR-07`, `AIR-18`, `AIR-21`, `AIR-22`, `DOR-07` |
 | Ch. 14 | Deficiencies, conservatism & overlays | `UNCHANGED` | *Existing temporary overlay & exit-plan discipline remains adequate* | *No change needed* | — |
-| Ch. 15 | Model changes | `MAJOR UPDATE` | Art. 25 substantial modification & Deployer→Provider flip beside 1%/5% | Vendor API/weight change notice link | `AIR-24`, `DOR-08` |
+| Ch. 15 | Model changes | `MAJOR UPDATE` | Art. 25 substantial modification & Deployer→Provider flip beside 1%/5%; Art. 111(2) legacy trigger | Vendor API/weight change notice link | `AIR-24`, `AIR-25`, `DOR-08` |
 | Ch. 16 | Third-party models | `MAJOR UPDATE` | Art. 13/26 vendor conformity & Instructions for Use; Art. 25 fine-tuning guard | Replaces `16.4.4` placeholder with Arts. 28–30 & silent API updates | `AIR-14`, `AIR-15`, `AIR-24`, `DOR-01`, `DOR-06`, `DOR-08` |
 | Ch. 17 | Retirement | `UNCHANGED` | *Add retention cross-reference to `22.4.1` for Annex IV / logs* | *Exit/data deletion cross-ref to Art. 30* | — |
 | Ch. 18 | Findings & remediation | `EXTENDED` | Art. 73 serious AI incident triage (closes `Art. 17(1)(i)`) | Bridge 3: unified major ICT incident escalation | `AIR-22`, `DOR-07` |
@@ -46,7 +46,7 @@
 | App. E | Validation template & test catalogue | `EXTENDED` | 5 new ML fairness, explainability, robustness & GenAI/RAG rows | 1 new Bridge 1 security red-team row | — |
 | App. F | Forms (F.1–F.4) | `EXTENDED` | Approval Memo & Change Form AI Act / Art. 25 checks | Art. 30 & vendor notice checks | — |
 | App. G | Worked examples | `EXTENDED` | Add `G.6` (Mortgage ML), `G.7` (Regulatory RAG), `G.8` (Vendor SaaS) | Highlighted in `G.7` & `G.8` | See `03_worked_examples_ai_dora.md` |
-| App. H–I | LSI & Implementation plan | `UNCHANGED` | *Retain 18-month phasing; calibrate Annex III deadline to 2 Dec 2027* | *DORA already live since 17 Jan 2025* | — |
+| App. H–I | LSI & Implementation plan | `EXTENDED` | *Retain 18-month phasing; calibrate Annex III deadline to 2 Dec 2027 & log Art. 111(2) legacy estate* | *DORA already live since 17 Jan 2025* | `AIR-25` |
 | App. J | Regulatory sources | `EXTENDED` | Add `Reg. (EU) 2026/1744` (Digital Omnibus) citation note | **Remove DORA from `J.2` exclusions; add `Reg. (EU) 2022/2554` to `J.1`** | — |
 | App. K | Requirements register | `EXTENDED` | Add `AIR-10..24` via companion register | Add `DOR-01..08` via companion register | See `02_delta_requirements_register.md` |
 
@@ -239,6 +239,8 @@
 - **EU AI Act Redline:**
   - `NET-NEW` **`15.2.8` (Art. 25 substantial modification & Deployer→Provider role-flip):** *"Independently of the 1% / 5% output thresholds in `15.2.3`, every change to an AI system must be tested against Article 25 of the AI Act. A change is a **substantial modification**—requiring fresh validation and Annex VI conformity assessment—if it alters the system's intended purpose, risk profile or compliance with high-risk requirements beyond bounds pre-approved in the original design. Where the Bank rebrands, expands the intended purpose of, or substantially modifies/fine-tunes a **third-party high-risk AI system**, the Bank becomes the **provider** under Article 25 and inherits full provider obligations. Routine annual recalibration within pre-approved parameters is **not** a substantial modification, provided the change log documents why."*  
     `Basis: AIA Art. 25, Art. 3(23) (law, from 2 Dec 2027) [AIR-24]`
+  - `NET-NEW` **`15.2.9` (Legacy high-risk systems — `AIA Art. 111(2)`):** *"Existing high-risk AI systems placed on the market or put into service before the relevant application date remain outside Chapter III obligations only while their design is not significantly changed from that date onward. This is **not** a blanket exemption: Article 5 prohibitions still apply, public-authority systems have a 2 August 2030 backstop, and any significant design change brings the entire system into full Chapter III scope. Record legacy cutover dates on Form `F.3` and during implementation planning (`App. I`)."*  
+    `Basis: AIA Art. 111(2) (law; transitional rule) [AIR-25] — [TO VERIFY: confirm exact consolidated post-Omnibus date wording in Art. 111(2)]`
   - `EXTENDED` **`Appendix F.3` (Change Form):** Add two fields: *`AIA Art. 25 substantial modification / role-flip check`* and *`DORA ICT change / vendor advance-notice check`*.
 
 ---
