@@ -4,35 +4,35 @@
   const PRESETS = [
     {
       id: 'preset_g6',
-      shortLabel: 'Mortgage ML Score (G.6)',
+      shortLabel: 'Mortgage ML score (Example G.6)',
       badge: 'High AI Act · Mod DORA',
       badgeClass: 'badge-ai',
       text: 'In-house gradient-boosted tree (GBDT) machine learning model estimating PD and creditworthiness for retail mortgage applicants. Built and hosted internally on our own analytics platform with no external vendor API. Feeds automated credit decisions in a core retail portfolio representing 18% of credit RWEA. No prohibited practices, no customer chatbot interface, no special-category data for bias testing, and no automatic dynamic self-updating in production.'
     },
     {
       id: 'preset_g7',
-      shortLabel: 'Regulatory RAG Copilot (G.7)',
+      shortLabel: 'Regulatory RAG copilot (Example G.7)',
       badge: 'Lower AI Act · High DORA',
       badgeClass: 'badge-dora',
       text: 'Internal generative AI RAG assistant and copilot used by risk modellers to query CRR, EBA Guidelines, ECB Guide to Internal Models, and internal MRM policies. Users interact directly with the chatbot via an internal portal. Calls a third-party commercial LLM API (external GPAI provider) and sends confidential supervisory documents and policy drafts. Used for internal decision-support only—does not score natural persons or evaluate creditworthiness. No prohibited practices.'
     },
     {
       id: 'preset_g8',
-      shortLabel: 'Vendor SaaS + Fine-Tuning (G.8)',
+      shortLabel: 'Vendor SaaS + fine-tuning (Example G.8)',
       badge: 'Dual Peak · Art. 25 Flip',
       badgeClass: 'badge-netnew',
       text: 'Cloud-hosted vendor SaaS AI platform for consumer and retail credit underwriting decisions in our core online origination flow (2.8% of credit RWEA, automated credit decisions). Originally bought off-the-shelf, but our data science team plans to fine-tune the vendor model on 5 years of internal arrears data and expand its intended purpose to sole proprietors. No prohibited practices and no chatbot UI.'
     },
     {
       id: 'preset_fraud',
-      shortLabel: 'Payment Fraud ML (Carve-Out)',
+      shortLabel: 'Payment fraud ML (Carve-out)',
       badge: '5(b) Carve-Out',
       badgeClass: 'badge-bridge',
       text: 'In-house standalone machine learning model used solely to detect financial fraud and flag suspicious card payment transactions in real time. Does not perform creditworthiness assessment or establish a credit score. Hosted internally on a critical payment platform with no customer chatbot and no prohibited practices. Medium materiality (1% to 5%).'
     },
     {
       id: 'preset_ltv',
-      shortLabel: 'LTV Spreadsheet (§2.3.3)',
+      shortLabel: 'LTV spreadsheet (Fixed rules)',
       badge: 'Fixed-Rule Tool',
       badgeClass: 'badge-unchanged',
       text: 'Internal Excel calculator applying a fixed deterministic formula to compute Loan-to-Value (LTV = loan amount divided by latest collateral valuation). No statistical estimation, no judgement, no machine learning, no AI, and no external API or vendor dependency. Low-criticality internal spreadsheet.'
@@ -44,6 +44,7 @@
       id: 'gate_1_scope',
       number: 1,
       title: 'Model / AI System Scope',
+      plainTitle: 'How it produces outputs',
       question: 'How does this application produce its outputs?',
       citation: 'v1.0 §2.3.3–2.3.4 · AIA Art. 3(1) · AIR-10',
       type: 'single',
@@ -58,6 +59,7 @@
       id: 'gate_2_prohibited',
       number: 2,
       title: 'Prohibited AI Screen',
+      plainTitle: 'Prohibited practices check',
       question: 'Does the use case involve any EU AI Act prohibited practice?',
       citation: 'AIA Art. 5 (live Feb 2025; new bans Dec 2026) · AIR-11',
       type: 'single',
@@ -71,6 +73,7 @@
       id: 'gate_3_natural_person_credit',
       number: 3,
       title: 'Natural Persons & Creditworthiness',
+      plainTitle: 'Credit decisions for individuals',
       question: 'Does this system evaluate the creditworthiness or establish a credit score of natural persons (retail consumers or sole proprietors)?',
       citation: 'AIA Annex III, Point 5(b) · v1.0 §28.3.1',
       type: 'single',
@@ -85,6 +88,7 @@
       id: 'gate_4_fraud_derogation',
       number: 4,
       title: 'Fraud Carve-Out & Art. 6(3) Profiling Check',
+      plainTitle: 'Fraud carve-out or profiling',
       question: 'Does the system qualify for the pure financial-fraud carve-out, or does it profile natural persons?',
       citation: 'AIA Annex III 5(b) · Art. 6(3)–(4) · v1.0 §28.3.1 · AIR-01',
       type: 'single',
@@ -99,6 +103,7 @@
       id: 'gate_5_role',
       number: 5,
       title: 'Value-Chain Role & Art. 25 Flip',
+      plainTitle: 'Who built or customised it',
       question: 'How is the system sourced, built, or customized?',
       citation: 'AIA Arts. 3, 25, 26 · v1.0 §15.2.8 · AIR-24',
       type: 'single',
@@ -113,6 +118,7 @@
       id: 'gate_6_interaction_gpai',
       number: 6,
       title: 'Transparency & GPAI Backbone',
+      plainTitle: 'Direct user interaction or GPAI',
       question: 'Do humans interact directly with it, does it generate synthetic content, or does it rely on a third-party GPAI/LLM model?',
       citation: 'AIA Art. 50 (live 2 Aug 2026) · Arts. 51–55 · AIR-15 · AIR-19',
       type: 'single',
@@ -127,6 +133,7 @@
       id: 'gate_7_autonomy_materiality',
       number: 7,
       title: 'Decision Autonomy & Prudential Materiality',
+      plainTitle: 'Decision autonomy and materiality',
       question: 'What is the model’s role in credit decisions and its materiality?',
       citation: 'v1.0 §7.2.2–7.2.5 (Materiality & Tier overrides)',
       type: 'single',
@@ -140,6 +147,7 @@
       id: 'gate_8_dora_hosting',
       number: 8,
       title: 'DORA ICT & Third-Party Dependency',
+      plainTitle: 'Where it runs and vendor reliance',
       question: 'Where does the application run, and does it support a critical or important banking function?',
       citation: 'DORA Arts. 8, 28–30 (live 17 Jan 2025) · DOR-01 · DOR-06',
       type: 'single',
@@ -154,6 +162,7 @@
       id: 'gate_9_data_dynamic',
       number: 9,
       title: 'Data Sensitivity & Dynamic Updating (Check all that apply)',
+      plainTitle: 'Sensitive data or live self-updates',
       question: 'Do any of these heightened risk flags apply to the data or production behavior?',
       citation: 'AIA Art. 4a (via Art. 10(6)) · DORA Art. 9 · v1.0 §7.2.5 · §28.2.3',
       type: 'multi',
@@ -1132,7 +1141,7 @@
       warnings.push({
         severity: 'info',
         title: 'Art. 50(1) Provider Duty & Internal-Staff Obviousness Exception',
-        detail: 'Article 50(1) places direct-interaction disclosure on Providers (not Deployers) and carves out contexts where AI use is obvious to a reasonably well-informed, observant and circumspect natural person. As a Bank standard (AIR-26, Design), internal staff-facing tools still carry a banner. [TO VERIFY: confirm exact internal-staff assistant examples in Commission Guidelines C/2026/6005.]',
+        detail: 'Article 50(1) places direct-interaction disclosure on Providers (not Deployers) and carves out contexts where AI use is obvious to a reasonably well-informed, observant and circumspect natural person. As a Bank standard (AIR-26, Design), internal staff-facing tools still carry a banner. See Open legal points below regarding Commission Guidelines C/2026/6005.',
         citation: 'AIA Art. 50(1) · C/2026/6005 · [AIR-26]'
       });
     }
@@ -1149,12 +1158,12 @@
       warnings.push({
         severity: 'info',
         title: 'Legacy Systems Caveat (AIA Art. 111(2))',
-        detail: 'High-risk AI systems already placed on the market or put into service before the relevant application date are only subject to Chapter III if they undergo significant changes in their designs from that date onward. This is not a blanket exemption: Article 5 prohibitions still apply, and public-authority systems face a 2 August 2030 backstop. [TO VERIFY: confirm exact consolidated post-Omnibus date wording in Art. 111(2).]',
+        detail: 'High-risk AI systems already placed on the market or put into service before the relevant application date are only subject to Chapter III if they undergo significant changes in their designs from that date onward. This is not a blanket exemption: Article 5 prohibitions still apply, and public-authority systems face a 2 August 2030 backstop. See Open legal points below on the significant-change boundary.',
         citation: 'AIA Art. 111(2) · v2.0 §15.2.9 · [AIR-25]'
       });
       addUnique(dueDec2027, [
         'Annex III 5(b) Deployer duties: Art. 27 FRIA, Art. 26(2) human oversight, Art. 26(5) incident alerts to provider/authorities, Art. 26(6) ≥6-mo logs, Art. 26(11) notice & Art. 86 explanation right',
-        'Art. 73–74 serious AI incident reporting (primarily Provider duty; Art. 73(9) limits equivalent-law providers to Art. 3(49)(c) fundamental-rights breaches — DORA equivalence TO VERIFY)'
+        'Art. 73–74 serious AI incident reporting (primarily Provider duty; Art. 73(9) limits equivalent-law providers to Art. 3(49)(c) fundamental-rights breaches — see Open legal points on DORA equivalence)'
       ]);
       if (roleAns === 'in_house' || art25Flip) {
         addUnique(reqIds, ['AIR-13', 'AIR-14', 'AIR-16', 'AIR-17', 'AIR-21', 'AIR-23']);
@@ -1260,6 +1269,11 @@
       reqIds.sort((a, b) => (order.has(a) ? order.get(a) : 999) - (order.has(b) ? order.get(b) : 999));
     }
 
+    const reqIdSet = new Set(reqIds);
+    const openLegalPoints = (mrmData && Array.isArray(mrmData.open_legal_points))
+      ? mrmData.open_legal_points.filter((pt) => Array.isArray(pt.req_ids) && pt.req_ids.some((id) => reqIdSet.has(id)))
+      : [];
+
     return {
       aiActTier,
       aiActLevel,
@@ -1272,6 +1286,7 @@
       missingGates,
       deadlines: { liveToday, dueDec2027 },
       warnings,
+      openLegalPoints,
       triggeredReqIds: reqIds,
       triggeredBridgeIds: bridgeIds,
       triggeredKriIds: kriIds,
@@ -1633,6 +1648,8 @@
       pickTopActions,
       groupRequirementsByStage,
       getVerdictCardMeta,
+      formatDiffTag,
+      formatBridgeLabel,
       extractSignals,
       getRelevantGates,
       buildPlainEnglishQuestions,
@@ -1702,9 +1719,28 @@
     return String(val).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  function formatDiffTag(tag) {
+    const map = {
+      REUSED: 'Reused from v1.0',
+      EXTENDED: 'Extended in v2.0',
+      'NET-NEW': 'New in v2.0',
+      BRIDGE: 'Shared control'
+    };
+    return map[tag] || String(tag || '');
+  }
+
+  function formatBridgeLabel(id) {
+    const map = {
+      bridge_1: 'Shared control: cybersecurity (bridge_1)',
+      bridge_2: 'Shared control: vendors (bridge_2)',
+      bridge_3: 'Shared control: incidents (bridge_3)'
+    };
+    return map[id] || String(id || '');
+  }
+
   function tagBadge(tag) {
     const map = { REUSED: 'badge-reused', EXTENDED: 'badge-extended', 'NET-NEW': 'badge-netnew', BRIDGE: 'badge-bridge' };
-    return `<span class="badge ${map[tag] || 'badge-reused'}">${esc(tag)}</span>`;
+    return `<span class="badge ${map[tag] || 'badge-reused'}" title="Code: ${esc(tag)}">${esc(formatDiffTag(tag))}</span>`;
   }
 
   function layerBadge(layer) {
@@ -2210,7 +2246,7 @@
         }).join('')}
       </div>
       <div class="assessor-actions" style="margin-top:10px;">
-        <button type="button" class="btn-primary" id="btn-apply-fallback">Map Gates &amp; Show Determination →</button>
+        <button type="button" class="btn-primary" id="btn-apply-fallback">See result →</button>
       </div>
     ` : '';
 
@@ -2275,21 +2311,22 @@
       const optsHtml = g.options.map((opt) => {
         if (g.type === 'multi') {
           const checked = Array.isArray(state.answers[gid]) && state.answers[gid].includes(opt.value);
-          return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="checkbox" data-gate-multi="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div></div></label>`;
+          return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="checkbox" data-gate-multi="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div>${opt.hint ? `<div class="gate-opt-hint">${esc(opt.hint)}</div>` : ''}</div></label>`;
         }
         const checked = state.answers[gid] === opt.value;
-        return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="radio" name="confirm_${esc(g.id)}" data-gate-single="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div></div></label>`;
+        return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="radio" name="confirm_${esc(g.id)}" data-gate-single="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div>${opt.hint ? `<div class="gate-opt-hint">${esc(opt.hint)}</div>` : ''}</div></label>`;
       }).join('');
       const ev = ext && ext.evidence && ext.evidence.length ? `<div class="gate-evidence">${esc(ext.evidence.join(' · '))}</div>` : '';
       return `
         <div class="gate-card">
           <div class="gate-head">
-            <div><span class="gate-num">Gate ${g.number}</span><span class="gate-title">${esc(g.title)}</span></div>
+            <div><span class="gate-num">Question ${g.number}</span><span class="gate-title">${esc(g.plainTitle || g.title)}</span></div>
             <span class="badge ${prov === 'unset' ? 'badge-dora' : prov === 'overridden' ? 'badge-netnew' : 'badge-ai'}">${esc(prov)}</span>
           </div>
-          <div class="gate-cite mono">${esc(g.citation)}</div>
+          <div class="gate-q">${esc(g.question)}</div>
           ${ev}
           <div class="gate-options">${optsHtml}</div>
+          <div class="gate-cite mono">${esc(g.citation)} · <span class="text-muted">G${g.number}</span></div>
         </div>
       `;
     }).join('');
@@ -2298,16 +2335,16 @@
         <div class="assessor-card-head">
           <div>
             <div class="drawer-eyebrow">Human Confirmation Step</div>
-            <h2 style="margin-top:2px;">Review Proposed Gate Answers${missing.length ? ` (${missing.length} unanswered)` : ''}</h2>
+            <h2 style="margin-top:2px;">Review your answers${missing.length ? ` (${missing.length} unanswered)` : ''}</h2>
             <p class="panel-sub" style="margin-bottom:0;">
-              Deterministic rules run on the gate answers you confirm below. Edit any answer before generating the verdict (edits are recorded as <code>overridden</code>).
+              Deterministic rules run on the answers you confirm below. Edit any answer before generating the verdict (edits are recorded as <code>overridden</code>).
             </p>
           </div>
         </div>
         ${conflictsHtml}
         <div class="gates-grid" style="margin-top:12px;">${cardsHtml}</div>
         <div class="assessor-actions" style="margin-top:14px;">
-          <button type="button" class="btn-primary" id="btn-confirm-gates">Confirm Proposed Gate Answers &amp; Generate Verdict →</button>
+          <button type="button" class="btn-primary" id="btn-confirm-gates">Confirm answers and see result →</button>
         </div>
       </section>
     `;
@@ -2335,18 +2372,19 @@
           const optsHtml = g.options.map((opt) => {
             if (g.type === 'multi') {
               const checked = Array.isArray(state.answers[gid]) && state.answers[gid].includes(opt.value);
-              return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="checkbox" data-gate-multi="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div></div></label>`;
+              return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="checkbox" data-gate-multi="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div>${opt.hint ? `<div class="gate-opt-hint">${esc(opt.hint)}</div>` : ''}</div></label>`;
             }
             const checked = state.answers[gid] === opt.value;
-            return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="radio" name="${esc(g.id)}" data-gate-single="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div></div></label>`;
+            return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="radio" name="${esc(g.id)}" data-gate-single="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div>${opt.hint ? `<div class="gate-opt-hint">${esc(opt.hint)}</div>` : ''}</div></label>`;
           }).join('');
           const ev = ext && ext.evidence && ext.evidence.length ? `<div class="gate-evidence">${esc(ext.evidence.join(' · '))}</div>` : '';
           return `
             <div class="gate-card">
-              <div class="gate-head"><div><span class="gate-num">Gate ${g.number}</span><span class="gate-title">${esc(g.title)}</span></div></div>
-              <div class="gate-cite mono">${esc(g.citation)}</div>
+              <div class="gate-head"><div><span class="gate-num">Question ${g.number}</span><span class="gate-title">${esc(g.plainTitle || g.title)}</span></div></div>
+              <div class="gate-q">${esc(g.question)}</div>
               ${ev}
               <div class="gate-options">${optsHtml}</div>
+              <div class="gate-cite mono">${esc(g.citation)} · <span class="text-muted">G${g.number}</span></div>
             </div>
           `;
         }).join('')}
@@ -2364,11 +2402,11 @@
       <div class="gate-summary-bar">
         <div class="gate-summary-head">
           <div>
-            <strong>${missing.length > 0 ? `Incomplete Gate Mapping (${missing.length} unanswered)` : 'Gate Mapping Complete'}</strong>
+            <strong>${missing.length > 0 ? `Incomplete answers (${missing.length} unanswered)` : 'All relevant questions answered'}</strong>
             ${state.projectSummary ? `<span class="summary-note">${esc(state.projectSummary)}</span>` : ''}
           </div>
           <button type="button" class="btn-secondary no-print" id="btn-toggle-gates-panel">
-            ${showExpanded ? 'Hide 9 Gates' : 'Inspect / Override 9 Gates'}
+            ${showExpanded ? 'Hide answers' : 'Review or change answers'}
           </button>
         </div>
         ${conflictsHtml}
@@ -2448,7 +2486,7 @@
                     <div class="check-req-top">
                       <button type="button" class="req-pill-btn ${r.layer === 'dora' ? 'req-dora' : 'req-ai'}" data-open-req="${esc(r.id)}">${esc(r.id)}</button>
                       ${layerBadge(r.layer)} ${tagBadge(r.diff_tag)}
-                      ${r.bridge_id ? `<span class="badge badge-bridge">${esc(r.bridge_id)}</span>` : ''}
+                      ${r.bridge_id ? `<span class="badge badge-bridge">${esc(formatBridgeLabel(r.bridge_id))}</span>` : ''}
                       <span class="mono check-meta">${esc(r.source)} &middot; v1.0: ${esc(r.target_section)}</span>
                     </div>
                     <label for="chk-${esc(r.id)}" class="check-req-text">${esc(r.requirement)}</label>
@@ -2600,7 +2638,7 @@
           <h3 class="support-heading">Supporting Detail</h3>
 
           <details class="support-details" data-details-id="support_gates" ${supportOpen('support_gates', v.missingGates.length > 0)}>
-            <summary>Gate Answers &amp; Override Controls ${v.missingGates.length ? `(${v.missingGates.length} unanswered)` : `(${getRelevantGates(state.answers).length} relevant)`}</summary>
+            <summary>Your answers &amp; override controls ${v.missingGates.length ? `(${v.missingGates.length} unanswered)` : `(${getRelevantGates(state.answers).length} relevant)`}</summary>
             <div class="support-body">${renderCollapsedGates(v)}</div>
           </details>
 
@@ -2610,7 +2648,7 @@
           </details>
 
           <details class="support-details" data-details-id="support_bridges" ${supportOpen('support_bridges', false)}>
-            <summary>Triggered Convergence Bridges (${v.triggeredBridgeIds.length})</summary>
+            <summary>Shared controls (${v.triggeredBridgeIds.length})</summary>
             <div class="support-body"><div class="bridges-grid">${bridgesHtml}</div></div>
           </details>
 
@@ -2630,8 +2668,26 @@
             </div>
           </details>
 
+          ${v.openLegalPoints && v.openLegalPoints.length ? `
+          <details class="support-details" data-details-id="support_open_legal" ${supportOpen('support_open_legal', false)}>
+            <summary>Open legal points (${v.openLegalPoints.length}) — require Legal / DPO confirmation</summary>
+            <div class="support-body open-legal-list">
+              ${v.openLegalPoints.map((pt) => `
+                <div class="open-legal-item">
+                  <div class="open-legal-head">
+                    <strong>${esc(pt.topic)}</strong>
+                    <span class="meta-mono">${esc(pt.req_ids.join(', '))}</span>
+                  </div>
+                  <p>${esc(pt.uncertainty)}</p>
+                  <div class="open-legal-meta"><strong>Who should confirm:</strong> ${esc(pt.who_confirms)} &middot; <span class="mono">${esc(pt.reference)}</span></div>
+                </div>
+              `).join('')}
+            </div>
+          </details>
+          ` : ''}
+
           <details class="support-details trace-box" data-details-id="support_audit" ${supportOpen('support_audit', false)}>
-            <summary>Audit Trail: Rule Trace (${v.ruleTrace.length} steps), Notes &amp; Gate Provenance</summary>
+            <summary>Audit Trail: Rule Trace (${v.ruleTrace.length} steps), Notes &amp; Answer Sources</summary>
             <div class="support-body">
               ${infoWarnings.length ? `<div class="warn-stack" style="margin-bottom:12px;">${renderWarningList(infoWarnings)}</div>` : ''}
               <ol>${v.ruleTrace.map((line) => `<li>${esc(line)}</li>`).join('')}</ol>

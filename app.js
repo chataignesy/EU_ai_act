@@ -57,6 +57,25 @@
       .replace(/'/g, '&#39;');
   }
 
+  function formatDiffTag(tag) {
+    const map = {
+      REUSED: 'Reused from v1.0',
+      EXTENDED: 'Extended in v2.0',
+      'NET-NEW': 'New in v2.0',
+      BRIDGE: 'Shared control'
+    };
+    return map[tag] || String(tag || '');
+  }
+
+  function formatBridgeLabel(id) {
+    const map = {
+      bridge_1: 'Shared control: cybersecurity (bridge_1)',
+      bridge_2: 'Shared control: vendors (bridge_2)',
+      bridge_3: 'Shared control: incidents (bridge_3)'
+    };
+    return map[id] || String(id || '');
+  }
+
   function tagBadge(tag) {
     const map = {
       'REUSED': 'badge-reused',
@@ -64,7 +83,7 @@
       'NET-NEW': 'badge-netnew',
       'BRIDGE': 'badge-bridge'
     };
-    return `<span class="badge ${map[tag] || 'badge-reused'}">${esc(tag)}</span>`;
+    return `<span class="badge ${map[tag] || 'badge-reused'}" title="Code: ${esc(tag)}">${esc(formatDiffTag(tag))}</span>`;
   }
 
   function statusBadge(status) {
@@ -592,7 +611,7 @@
           <div class="section-header">
             <div>
               <h2>New AI/ML &amp; GenAI Validation Tests (Appendix E.2: +6 Rows)</h2>
-              <p>Extends v1.0&rsquo;s 13 statistical tests (Jeffreys, t-test, AUC, PSI) with fairness, explainability stability, robustness, grounding, hallucination, and Bridge 1 security.</p>
+              <p>Extends v1.0&rsquo;s 13 statistical tests (Jeffreys, t-test, AUC, PSI) with fairness, explainability stability, robustness, grounding, hallucination, and cybersecurity (<code>bridge_1</code>) checks.</p>
             </div>
           </div>
           <div class="data-table-wrap">
@@ -706,7 +725,7 @@
             <ul>${active.stage_impacts.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
           </div>
           <div class="list-box">
-            <h4>Practitioner Traps &amp; LinkedIn Discussion Hooks</h4>
+            <h4>Common pitfalls</h4>
             <ul>${active.traps.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
           </div>
         </div>
@@ -763,7 +782,7 @@
         <td class="meta-mono">${esc(r.source)}</td>
         <td class="meta-mono">${esc(r.target_section)}</td>
         <td>${tagBadge(r.diff_tag)}</td>
-        <td>${r.bridge_id ? `<span class="badge badge-bridge">${esc(r.bridge_id)}</span>` : '<span class="dash-muted">&mdash;</span>'}</td>
+        <td>${r.bridge_id ? `<span class="badge badge-bridge">${esc(formatBridgeLabel(r.bridge_id))}</span>` : '<span class="dash-muted">&mdash;</span>'}</td>
       </tr>
     `).join('');
 
@@ -783,10 +802,10 @@
         </select>
         <select class="select-input" id="reg-tag">
           <option value="ALL" ${state.regTagFilter === 'ALL' ? 'selected' : ''}>Tag: All</option>
-          <option value="REUSED" ${state.regTagFilter === 'REUSED' ? 'selected' : ''}>REUSED</option>
-          <option value="EXTENDED" ${state.regTagFilter === 'EXTENDED' ? 'selected' : ''}>EXTENDED</option>
-          <option value="NET-NEW" ${state.regTagFilter === 'NET-NEW' ? 'selected' : ''}>NET-NEW</option>
-          <option value="BRIDGE" ${state.regTagFilter === 'BRIDGE' ? 'selected' : ''}>BRIDGE</option>
+          <option value="REUSED" ${state.regTagFilter === 'REUSED' ? 'selected' : ''}>Reused from v1.0 (REUSED)</option>
+          <option value="EXTENDED" ${state.regTagFilter === 'EXTENDED' ? 'selected' : ''}>Extended in v2.0 (EXTENDED)</option>
+          <option value="NET-NEW" ${state.regTagFilter === 'NET-NEW' ? 'selected' : ''}>New in v2.0 (NET-NEW)</option>
+          <option value="BRIDGE" ${state.regTagFilter === 'BRIDGE' ? 'selected' : ''}>Shared control (BRIDGE)</option>
         </select>
         <select class="select-input" id="reg-type">
           <option value="ALL" ${state.regTypeFilter === 'ALL' ? 'selected' : ''}>Type: All</option>
@@ -812,6 +831,23 @@
           <tbody>${rowsHtml || '<tr><td colspan="9" class="text-muted">No requirements match current filters.</td></tr>'}</tbody>
         </table>
       </div>
+      ${Array.isArray(state.data.open_legal_points) && state.data.open_legal_points.length ? `
+        <details class="support-details open-legal-wrap">
+          <summary>Open legal points (${state.data.open_legal_points.length}) — require Legal / DPO confirmation</summary>
+          <div class="support-body open-legal-list">
+            ${state.data.open_legal_points.map((pt) => `
+              <div class="open-legal-item">
+                <div class="open-legal-head">
+                  <strong>${esc(pt.topic)}</strong>
+                  <span class="meta-mono">${esc(pt.req_ids.join(', '))}</span>
+                </div>
+                <p>${esc(pt.uncertainty)}</p>
+                <div class="open-legal-meta"><strong>Who should confirm:</strong> ${esc(pt.who_confirms)} &middot; <span class="mono">${esc(pt.reference)}</span></div>
+              </div>
+            `).join('')}
+          </div>
+        </details>
+      ` : ''}
     `;
   }
 

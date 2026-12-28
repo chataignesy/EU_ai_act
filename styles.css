@@ -2843,3 +2843,26 @@ summary:focus-visible,
 .drawer-badge-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .layer-block-bridge { background: var(--br-bg); border-left-color: var(--br-accent); color: var(--br-text); }
 .inline-link-note { font-size: var(--fs-sm); color: var(--text-muted); }
+
+/* ==========================================================================
+   UIUX B4: Open legal points list
+   ========================================================================== */
+.open-legal-wrap { margin-top: 16px; }
+.open-legal-list { display: flex; flex-direction: column; gap: 10px; }
+.open-legal-item {
+  border: 1px solid var(--border);
+  border-left: 3px solid #475569;
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: var(--surface);
+}
+.open-legal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.open-legal-item p { margin: 0 0 4px; font-size: var(--fs-sm); color: var(--text-secondary); }
+.open-legal-meta { font-size: var(--fs-xs); color: var(--text-muted); }

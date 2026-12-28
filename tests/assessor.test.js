@@ -693,3 +693,31 @@ test('UIUX B1: severity color roles distinguish lower AI Act from high DORA and 
     assert.equal(card.severityRank, 0);
   }
 });
+
+test('UIUX B3-B5: plain-English labels, zero TO VERIFY / LinkedIn in UI and data, and openLegalPoints populated', () => {
+  assert.equal(assessor.formatDiffTag('NET-NEW'), 'New in v2.0');
+  assert.equal(assessor.formatBridgeLabel('bridge_2'), 'Shared control: vendors (bridge_2)');
+
+  const g6 = assessor.evaluateUseCase(g6Complete(), mrmData);
+  assert.ok(Array.isArray(g6.openLegalPoints) && g6.openLegalPoints.some((p) => p.id === 'olp_art73_dora'));
+  assert.ok(g6.openLegalPoints.some((p) => p.id === 'olp_art111_legacy'));
+
+  const g7 = assessor.evaluateUseCase(g7Complete(), mrmData);
+  assert.ok(g7.openLegalPoints.some((p) => p.id === 'olp_art50_internal'));
+
+  const uiAndData = [
+    'index.html',
+    'assessor.html',
+    'app.js',
+    'assessor.js',
+    path.join('data', 'mrm_v1_to_v2_diff.json'),
+    path.join('data', 'mrm_v1_to_v2_diff.js')
+  ];
+  for (const rel of uiAndData) {
+    const content = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+    assert.doesNotMatch(content, /TO VERIFY/i, `Found TO VERIFY in ${rel}`);
+    assert.doesNotMatch(content, /LinkedIn/i, `Found LinkedIn wording in ${rel}`);
+  }
+  const mdReg = fs.readFileSync(path.join(__dirname, '..', '02_delta_requirements_register.md'), 'utf8');
+  assert.doesNotMatch(mdReg, /TO VERIFY/i, 'Found TO VERIFY in 02_delta_requirements_register.md');
+});
