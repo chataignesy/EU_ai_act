@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
+const vm = require('node:vm');
 
 const mrmData = JSON.parse(
   fs.readFileSync(path.join(__dirname, '..', 'data', 'mrm_v1_to_v2_diff.json'), 'utf8')
@@ -421,4 +422,143 @@ test('C7, C8, C9: Art. 73(9) limit, Art. 4 wording, and G.7 4.0% arithmetic', ()
   const vG6 = assessor.evaluateUseCase(g6Complete(), mrmData);
   assert.ok(vG6.deadlines.dueDec2027.some((d) => /73\(9\)/.test(d)));
   assert.ok(vG6.deadlines.liveToday.some((d) => /no guaranteed individual level/i.test(d)));
+});
+
+function answersFromText(text) {
+  const sig = assessor.extractSignals(text);
+  const out = {};
+  for (const g of assessor.GATES) {
+    out[g.id] = sig[g.id] ? sig[g.id].value : (g.type === 'multi' ? [] : null);
+  }
+  return out;
+}
+
+test('D1: all 8 canonical banking scenarios pass expected verdicts and integrity checks', () => {
+  const reqSet = new Set(mrmData.requirements_delta.map((r) => r.id));
+  const brSet = new Set(mrmData.convergence_bridges.map((b) => b.id));
+  const kriSet = new Set(mrmData.new_kris.map((k) => k.id));
+
+  const canonical = [
+    {
+      name: '1. Social scoring / manipulative borrower engine',
+      answers: { ...emptyAnswers(), gate_1_scope: 'ai_ml', gate_2_prohibited: 'yes', gate_8_dora_hosting: 'internal_critical' },
+      check: (v) => { assert.equal(v.aiActLevel, 'PROHIBITED'); assert.equal(v.mrmTier, 'BLOCKED'); assert.ok(v.triggeredReqIds.includes('AIR-11')); }
+    },
+    {
+      name: '2. In-house retail mortgage GBDT PD/scoring (G.6)',
+      answers: g6Complete(),
+      check: (v) => { assert.equal(v.aiActLevel, 'HIGH'); assert.equal(v.aiActRole, 'Provider + Deployer'); assert.equal(v.doraLevel, 'MODERATE'); assert.equal(v.mrmTier, 'Tier 1'); }
+    },
+    {
+      name: '3. Corporate-only IRB PD model',
+      answers: { ...g6Complete(), gate_3_natural_person_credit: 'corporate_only', gate_4_fraud_derogation: null, gate_7_autonomy_materiality: 'irb_or_medium' },
+      check: (v) => { assert.equal(v.aiActLevel, 'LOWER'); assert.match(v.aiActTier, /Corporate Only/i); assert.equal(v.mrmTier, 'Tier 2'); }
+    },
+    {
+      name: '4. Standalone payment-fraud detection ML',
+      answers: fraudComplete(),
+      check: (v) => { assert.equal(v.aiActLevel, 'LOWER'); assert.match(v.aiActTier, /CARVED OUT/i); assert.equal(v.mrmTier, 'Tier 2'); }
+    },
+    {
+      name: '5. Deterministic LTV Excel calculator',
+      answers: { ...emptyAnswers(), gate_1_scope: 'fixed_rules', gate_2_prohibited: 'no', gate_8_dora_hosting: 'internal_low' },
+      check: (v) => { assert.equal(v.aiActLevel, 'NONE'); assert.equal(v.mrmTier, 'Fixed-Rule Tool (§2.3.3)'); assert.equal(v.doraLevel, 'LOW'); }
+    },
+    {
+      name: '6. Internal regulatory RAG assistant on external LLM API (G.7)',
+      answers: g7Complete(),
+      check: (v) => { assert.equal(v.aiActLevel, 'LOWER'); assert.equal(v.doraLevel, 'HIGH'); assert.equal(v.mrmTier, 'Tier 2'); assert.ok(v.triggeredReqIds.includes('AIR-26')); }
+    },
+    {
+      name: '7. Off-the-shelf vendor SaaS retail credit engine (as intended)',
+      answers: { ...g6Complete(), gate_5_role: 'vendor_as_is', gate_8_dora_hosting: 'external_critical' },
+      check: (v) => { assert.equal(v.aiActLevel, 'HIGH'); assert.equal(v.art25Flip, false); assert.match(v.aiActRole, /Deployer/i); assert.equal(v.doraLevel, 'HIGH'); assert.equal(v.mrmTier, 'Tier 1'); }
+    },
+    {
+      name: '8. Vendor SaaS credit engine repurposed to sole proprietors (G.8)',
+      answers: { ...g6Complete(), gate_5_role: 'vendor_rebranded_repurposed', gate_8_dora_hosting: 'external_critical' },
+      check: (v) => { assert.equal(v.aiActLevel, 'HIGH'); assert.equal(v.art25Flip, true); assert.match(v.aiActRole, /Provider Flip/i); assert.equal(v.doraLevel, 'HIGH'); assert.equal(v.mrmTier, 'Tier 1'); }
+    }
+  ];
+
+  for (const c of canonical) {
+    const v = assessor.evaluateUseCase(c.answers, mrmData);
+    c.check(v);
+    for (const id of v.triggeredReqIds) assert.ok(reqSet.has(id), `${c.name}: unknown reqId ${id}`);
+    for (const id of v.triggeredBridgeIds) assert.ok(brSet.has(id), `${c.name}: unknown bridgeId ${id}`);
+    for (const id of v.triggeredKriIds) assert.ok(kriSet.has(id), `${c.name}: unknown kriId ${id}`);
+  }
+});
+
+test('D1: all 5 presets extract cleanly and emit valid IDs', () => {
+  const reqSet = new Set(mrmData.requirements_delta.map((r) => r.id));
+  const brSet = new Set(mrmData.convergence_bridges.map((b) => b.id));
+  const kriSet = new Set(mrmData.new_kris.map((k) => k.id));
+
+  assert.equal(assessor.PRESETS.length, 5);
+  for (const p of assessor.PRESETS) {
+    const answers = answersFromText(p.text);
+    const v = assessor.evaluateUseCase(answers, mrmData);
+    for (const id of v.triggeredReqIds) assert.ok(reqSet.has(id), `Preset ${p.id}: unknown reqId ${id}`);
+    for (const id of v.triggeredBridgeIds) assert.ok(brSet.has(id), `Preset ${p.id}: unknown bridgeId ${id}`);
+    for (const id of v.triggeredKriIds) assert.ok(kriSet.has(id), `Preset ${p.id}: unknown kriId ${id}`);
+  }
+
+  assert.equal(assessor.evaluateUseCase(answersFromText(assessor.PRESETS.find((x) => x.id === 'preset_g6').text), mrmData).quadrant, 'G.6');
+  assert.equal(assessor.evaluateUseCase(answersFromText(assessor.PRESETS.find((x) => x.id === 'preset_g7').text), mrmData).quadrant, 'G.7');
+  const g8v = assessor.evaluateUseCase(answersFromText(assessor.PRESETS.find((x) => x.id === 'preset_g8').text), mrmData);
+  assert.equal(g8v.quadrant, 'G.8');
+  assert.equal(g8v.art25Flip, true);
+  assert.match(assessor.evaluateUseCase(answersFromText(assessor.PRESETS.find((x) => x.id === 'preset_fraud').text), mrmData).aiActTier, /CARVED OUT/i);
+  assert.equal(assessor.evaluateUseCase(answersFromText(assessor.PRESETS.find((x) => x.id === 'preset_ltv').text), mrmData).aiActLevel, 'NONE');
+});
+
+test('D1: JSON and generated JS bundle are deeply equal', () => {
+  const jsSource = fs.readFileSync(path.join(__dirname, '..', 'data', 'mrm_v1_to_v2_diff.js'), 'utf8');
+  const sandbox = { window: {} };
+  vm.runInNewContext(jsSource, sandbox);
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.window.MRM_DIFF_DATA)), mrmData);
+});
+
+test('D3: Markdown delta register metadata matches JSON single source', () => {
+  const md = fs.readFileSync(path.join(__dirname, '..', '02_delta_requirements_register.md'), 'utf8');
+  const mdRows = new Map();
+  for (const line of md.split(/\r?\n/)) {
+    if (!line.startsWith('| ')) continue;
+    const cols = line.split('|').slice(1, -1).map((c) => c.trim());
+    if (cols.length !== 9) continue;
+    const id = cols[0];
+    if (!/^(SKL-05|AIR-\d{2}|DOR-\d{2})$/.test(id)) continue;
+
+    const cleanType = cols[2].replace(/\*.*?\*/g, '').trim();
+    const cleanSource = cols[5].replace(/\*.*?\*/g, '').trim();
+    const cleanTarget = cols[6]
+      .replace(/\*.*?\*/g, '')
+      .replace(/\s*\(KRI-\d+\)/g, '')
+      .replace(/`/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const cleanTag = cols[7].replace(/`/g, '').trim();
+    const cleanBridge = cols[8].replace(/`/g, '').trim();
+
+    mdRows.set(id, {
+      id,
+      type: cleanType,
+      source: cleanSource,
+      target_section: cleanTarget,
+      diff_tag: cleanTag,
+      bridge_id: (cleanBridge === '—' || cleanBridge === '-' || !cleanBridge) ? null : cleanBridge
+    });
+  }
+
+  assert.equal(mdRows.size, mrmData.requirements_delta.length, `Row count mismatch: MD=${mdRows.size} vs JSON=${mrmData.requirements_delta.length}`);
+  for (const jr of mrmData.requirements_delta) {
+    const mr = mdRows.get(jr.id);
+    assert.ok(mr, `Missing row in Markdown register: ${jr.id}`);
+    assert.equal(mr.type, jr.type, `${jr.id} type mismatch`);
+    assert.equal(mr.source, jr.source, `${jr.id} source mismatch`);
+    assert.equal(mr.target_section, jr.target_section, `${jr.id} target_section mismatch`);
+    assert.equal(mr.diff_tag, jr.diff_tag, `${jr.id} diff_tag mismatch`);
+    assert.equal(mr.bridge_id, jr.bridge_id, `${jr.id} bridge_id mismatch`);
+  }
 });
