@@ -221,3 +221,24 @@ test('A5: fixed_rules combined with prohibited yes or potential surfaces contrad
   assert.equal(vPot.aiActTier, 'NEEDS LEGAL REVIEW (Potential Art. 5)');
   assert.ok(vPot.warnings.some((w) => /contradiction/i.test(w.title) || /contradiction/i.test(w.detail)));
 });
+
+test('B1: numeric percentage parsing for RWEA/ECL materiality', () => {
+  assert.equal(typeof assessor.parseMaterialityPercentage, 'function');
+  const cases = [
+    ['0.5% of credit RWEA', 'low_support'],
+    ['<1% RWEA', 'low_support'],
+    ['1% of credit RWEA', 'irb_or_medium'],
+    ['2.8% of credit RWEA', 'irb_or_medium'],
+    ['4.9% of ECL', 'irb_or_medium'],
+    ['5% of credit RWEA', 'automated_core'],
+    ['18% of credit RWEA', 'automated_core'],
+    ['25% of ECL', 'automated_core'],
+    ['95% accuracy and 25% faster', null]
+  ];
+  for (const [text, expected] of cases) {
+    assert.equal(assessor.extractSignals(text).gate_7_autonomy_materiality.value, expected, `Failed for: "${text}"`);
+  }
+  // Preserves IRB floor & automated-decision override
+  assert.equal(assessor.extractSignals('0.5% RWEA IRB model').gate_7_autonomy_materiality.value, 'irb_or_medium');
+  assert.equal(assessor.extractSignals('2.8% RWEA automated credit decisions').gate_7_autonomy_materiality.value, 'automated_core');
+});

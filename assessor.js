@@ -296,6 +296,31 @@
     return { value: null, matchedTerms, negatedTerms, generalDenial, evidence: [] };
   }
 
+  function parseMaterialityPercentage(text) {
+    const s = String(text || '');
+    const re = /([<>≤≥]=?)?\s*(\d+(?:\.\d+)?)\s*%\s*(?:of\s+(?:credit\s+|total\s+)?)?(?:rwea|ecl)\b/ig;
+    let best = null;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      const op = (m[1] || '').trim();
+      const num = parseFloat(m[2]);
+      if (Number.isNaN(num)) continue;
+      let band;
+      if ((op === '<' && num <= 1) || (op !== '>' && op !== '>=' && op !== '≥' && num < 1)) {
+        band = 'low_support';
+      } else if (num < 5 && op !== '>' && op !== '>=' && op !== '≥') {
+        band = 'irb_or_medium';
+      } else {
+        band = 'automated_core';
+      }
+      const rank = band === 'automated_core' ? 2 : band === 'irb_or_medium' ? 1 : 0;
+      if (!best || rank > best.rank) {
+        best = { value: num, operator: op || null, band, rank, matched: m[0].trim() };
+      }
+    }
+    return best;
+  }
+
   function extractSignals(rawText) {
     const t = String(rawText || '').trim();
     const lc = t.toLowerCase();
@@ -408,16 +433,31 @@
     }
 
     // Gate 7: Autonomy & materiality
+    const pctInfo = parseMaterialityPercentage(t);
     const autoCore = /\b(automated\s+credit\s+decisions?|without\s+(?:individual\s+)?human\s+review|core\s+online\s+origination|core\s+retail\s+portfolio)\b/i.test(t) ||
-      /(\b(?:[5-9]|[1-9]\d)%|\b1[0-9]%)\s+of\s+(?:credit\s+)?rwea\b/i.test(t);
-    const lowSupport = /\b(internal\s+decision[- ]support|productivity\s+tool|policy\s+q&a|low[- ]criticality|0%\s+rwea|<\s*1%\s+rwea)\b/i.test(t);
-    const medMat = /\b(airb|irb|rre|cre|ifrs\s*9|medium\s+materiality|1%\s*(?:to|–|-)\s*5%|2\.?\d*%)\b/i.test(t);
+      (pctInfo !== null && pctInfo.band === 'automated_core');
+    const irbOrMed = /\b(airb|irb|rre|cre|ifrs\s*9|medium\s+materiality|1%\s*(?:to|–|-)\s*5%)\b/i.test(t) ||
+      (pctInfo !== null && pctInfo.band === 'irb_or_medium');
+    const lowSupport = /\b(internal\s+decision[- ]support|productivity\s+tool|policy\s+q&a|low[- ]criticality)\b/i.test(t) ||
+      (pctInfo !== null && pctInfo.band === 'low_support');
     if (autoCore) {
-      record('gate_7_autonomy_materiality', 'automated_core', ['Detected automated credit decisioning or >=5% RWEA materiality']);
+      record('gate_7_autonomy_materiality', 'automated_core', [
+        pctInfo && pctInfo.band === 'automated_core'
+          ? `Detected high materiality (${pctInfo.matched})`
+          : 'Detected automated credit decisioning / core portfolio'
+      ]);
+    } else if (irbOrMed) {
+      record('gate_7_autonomy_materiality', 'irb_or_medium', [
+        pctInfo && pctInfo.band === 'irb_or_medium'
+          ? `Detected medium materiality (${pctInfo.matched})`
+          : 'Detected AIRB / IRB / RRE / IFRS 9 context'
+      ]);
     } else if (lowSupport) {
-      record('gate_7_autonomy_materiality', 'low_support', ['Detected internal decision-support / low prudential materiality']);
-    } else if (medMat) {
-      record('gate_7_autonomy_materiality', 'irb_or_medium', ['Detected AIRB / IRB / RRE / IFRS 9 context']);
+      record('gate_7_autonomy_materiality', 'low_support', [
+        pctInfo && pctInfo.band === 'low_support'
+          ? `Detected low prudential materiality (${pctInfo.matched})`
+          : 'Detected internal decision-support / low prudential materiality'
+      ]);
     } else {
       record('gate_7_autonomy_materiality', null, []);
     }
@@ -1129,6 +1169,7 @@
       getSystemPrompt,
       isDataVettingOrCodingContext,
       applyFollowUpSelection,
+      parseMaterialityPercentage,
       extractSignals,
       getRelevantGates,
       buildPlainEnglishQuestions,
