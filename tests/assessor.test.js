@@ -579,3 +579,42 @@ test('D2: gate provenance tracks inferred, confirmed, overridden, and unset stat
   assert.doesNotMatch(assessorSrc, /100% deterministic/i);
   assert.match(assessorSrc, /deterministic rules.*confirm/i);
 });
+
+test('UIUX A1: presets, complete offline descriptions, and overrides track accurate provenance', () => {
+  assert.equal(assessor.provLabel('preset'), 'preset example');
+
+  for (const p of assessor.PRESETS) {
+    const prep = assessor.preparePresetState(p);
+    assert.equal(prep.isPresetReport, true);
+    assert.equal(prep.showReport, true);
+    assert.equal(prep.awaitingConfirmation, false);
+    const rel = assessor.getRelevantGates(prep.answers);
+    for (const gid of rel) {
+      const g = assessor.GATES.find((x) => x.id === gid);
+      if (g.type === 'multi') {
+        assert.equal(prep.gateProvenance[gid], 'preset', `${p.id} ${gid} should be preset`);
+      } else if (prep.answers[gid] !== null && prep.answers[gid] !== undefined) {
+        assert.equal(prep.gateProvenance[gid], 'preset', `${p.id} ${gid} answered gate must not be unset`);
+        assert.equal(assessor.provLabel(prep.gateProvenance[gid]), 'preset example');
+      }
+    }
+  }
+
+  // Complete offline description goes through confirmation step with 'inferred' provenance
+  const g6Text = assessor.PRESETS.find((x) => x.id === 'preset_g6').text;
+  const offlineComplete = assessor.prepareOfflineState(g6Text);
+  assert.equal(offlineComplete.needsClarification, false);
+  assert.equal(offlineComplete.awaitingConfirmation, true);
+  assert.equal(offlineComplete.showReport, false);
+  for (const gid of assessor.getRelevantGates(offlineComplete.answers)) {
+    if (offlineComplete.answers[gid] !== null && offlineComplete.answers[gid] !== undefined) {
+      assert.equal(offlineComplete.gateProvenance[gid], 'inferred', `Offline ${gid} must be inferred`);
+    }
+  }
+
+  // Confirming transitions preset/inferred -> confirmed, preserving overridden
+  const edited = { ...offlineComplete.gateProvenance, gate_5_role: 'overridden' };
+  const confirmed = assessor.confirmGateProvenance(offlineComplete.answers, edited);
+  assert.equal(confirmed.gate_1_scope, 'confirmed');
+  assert.equal(confirmed.gate_5_role, 'overridden');
+});

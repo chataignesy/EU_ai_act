@@ -1292,15 +1292,37 @@
     return String(apiKeys[provider] || '').trim();
   }
 
+  function provLabel(p) {
+    if (p === 'preset') return 'preset example';
+    if (p === 'overridden') return 'overridden';
+    if (p === 'confirmed') return 'confirmed';
+    if (p === 'inferred') return 'inferred';
+    return 'unset';
+  }
+
   function buildGateProvenance(answers, source) {
     const a = answers || {};
     const prov = {};
     GATES.forEach((g) => {
       const val = a[g.id];
       if (g.type === 'multi') {
-        prov[g.id] = source === 'llm' || (Array.isArray(val) && val.length > 0) ? 'inferred' : 'unset';
+        if (source === 'preset') {
+          prov[g.id] = 'preset';
+        } else if (source === 'llm' || source === 'offline') {
+          prov[g.id] = 'inferred';
+        } else {
+          prov[g.id] = Array.isArray(val) && val.length > 0 ? 'inferred' : 'unset';
+        }
+      } else if (isGateUnset(val)) {
+        prov[g.id] = 'unset';
+      } else if (source === 'preset') {
+        prov[g.id] = 'preset';
+      } else if (source === 'manual') {
+        prov[g.id] = 'overridden';
+      } else if (source === 'confirmed') {
+        prov[g.id] = 'confirmed';
       } else {
-        prov[g.id] = isGateUnset(val) ? 'unset' : (source === 'manual' ? 'overridden' : 'inferred');
+        prov[g.id] = 'inferred';
       }
     });
     return prov;
@@ -1316,13 +1338,87 @@
         next[g.id] = 'unset';
       } else if (prev[g.id] === 'overridden') {
         next[g.id] = 'overridden';
-      } else if (prev[g.id] === 'inferred' || prev[g.id] === 'confirmed') {
+      } else if (prev[g.id] === 'inferred' || prev[g.id] === 'preset' || prev[g.id] === 'confirmed') {
         next[g.id] = 'confirmed';
       } else {
         next[g.id] = g.type === 'multi' ? 'confirmed' : 'unset';
       }
     });
     return next;
+  }
+
+  function answersFromExtracted(extracted) {
+    const answers = {};
+    GATES.forEach((g) => {
+      const ext = extracted && extracted[g.id];
+      answers[g.id] = g.type === 'multi'
+        ? (ext && Array.isArray(ext.value) ? ext.value.slice() : [])
+        : (ext ? ext.value : null);
+    });
+    return answers;
+  }
+
+  function preparePresetState(preset) {
+    const extracted = extractSignals(preset.text);
+    const answers = answersFromExtracted(extracted);
+    const gateProvenance = buildGateProvenance(answers, 'preset');
+    return {
+      extracted,
+      answers,
+      gateProvenance,
+      isPresetReport: true,
+      activePresetLabel: preset.shortLabel,
+      projectSummary: `Worked example: ${preset.shortLabel} (pre-filled answers).`,
+      awaitingConfirmation: false,
+      showReport: true,
+      gatesExpanded: false
+    };
+  }
+
+  function prepareOfflineState(text) {
+    const extracted = extractSignals(text);
+    const answers = answersFromExtracted(extracted);
+    const gateProvenance = buildGateProvenance(answers, 'offline');
+    const missing = getMissingRelevantGates(answers);
+    const isDev = isDataVettingOrCodingContext(text);
+    const readyForConfirm = !isDev && (
+      missing.length === 0 ||
+      answers.gate_2_prohibited === 'yes' ||
+      answers.gate_2_prohibited === 'potential' ||
+      answers.gate_1_scope === 'fixed_rules'
+    );
+    if (readyForConfirm) {
+      return {
+        extracted,
+        answers,
+        gateProvenance,
+        isPresetReport: false,
+        activePresetLabel: '',
+        isDev,
+        missing,
+        needsClarification: false,
+        fallbackQuestions: [],
+        projectSummary: 'Key intake details were detected directly from your description. Please confirm or edit the proposed answers before viewing the result.',
+        awaitingConfirmation: true,
+        showReport: false,
+        gatesExpanded: true
+      };
+    }
+    return {
+      extracted,
+      answers,
+      gateProvenance,
+      isPresetReport: false,
+      activePresetLabel: '',
+      isDev,
+      missing,
+      needsClarification: true,
+      fallbackQuestions: buildPlainEnglishQuestions(answers, text),
+      projectSummary: '',
+      awaitingConfirmation: false,
+      showReport: false,
+      gatesExpanded: false
+    };
   }
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -1335,8 +1431,11 @@
       parseMaterialityPercentage,
       getKeyStorageName,
       resolveClientApiKey,
+      provLabel,
       buildGateProvenance,
       confirmGateProvenance,
+      preparePresetState,
+      prepareOfflineState,
       extractSignals,
       getRelevantGates,
       buildPlainEnglishQuestions,
@@ -1383,6 +1482,8 @@
     extracted: {},
     answers: {},
     gateProvenance: {},
+    isPresetReport: false,
+    activePresetLabel: '',
     conflicts: [],
     awaitingConfirmation: false,
     gatesExpanded: false,
@@ -1443,6 +1544,8 @@
     state.projectSummary = '';
     state.extracted = {};
     state.gateProvenance = {};
+    state.isPresetReport = false;
+    state.activePresetLabel = '';
     state.conflicts = [];
     state.awaitingConfirmation = false;
     initEmptyAnswers();
@@ -1575,30 +1678,27 @@
   }
 
   function runOfflineFallback(text) {
-    state.extracted = extractSignals(text);
-    GATES.forEach((g) => {
-      const ext = state.extracted[g.id];
-      state.answers[g.id] = g.type === 'multi'
-        ? (ext && Array.isArray(ext.value) ? ext.value.slice() : [])
-        : (ext ? ext.value : null);
-    });
+    const prepared = prepareOfflineState(text);
+    state.extracted = prepared.extracted;
+    state.answers = prepared.answers;
+    state.gateProvenance = prepared.gateProvenance;
+    state.isPresetReport = false;
+    state.activePresetLabel = '';
     state.messages.push({ role: 'user', text });
-    const missing = getRelevantGates(state.answers).filter((gid) => {
-      const g = GATES.find((x) => x.id === gid);
-      return g && g.type !== 'multi' && !state.answers[gid];
-    });
-    const isDev = isDataVettingOrCodingContext(text);
-    if (!isDev && (missing.length === 0 || state.answers.gate_2_prohibited === 'yes' || state.answers.gate_1_scope === 'fixed_rules')) {
-      state.projectSummary = 'All key intake signals were detected directly from your description.';
-      state.messages.push({ role: 'assistant', text: state.projectSummary });
-      state.showReport = true;
-      state.gatesExpanded = false;
+    if (!prepared.needsClarification) {
+      state.projectSummary = prepared.projectSummary;
       state.fallbackQuestions = [];
+      state.awaitingConfirmation = true;
+      state.showReport = false;
+      state.gatesExpanded = true;
+      state.messages.push({ role: 'assistant', text: prepared.projectSummary });
     } else {
-      state.fallbackQuestions = buildPlainEnglishQuestions(state.answers, text);
+      state.fallbackQuestions = prepared.fallbackQuestions;
+      state.awaitingConfirmation = false;
+      state.showReport = false;
       state.messages.push({
         role: 'assistant',
-        text: isDev
+        text: prepared.isDev
           ? 'Got it — this looks like an internal data-vetting / AI-assisted engineering workflow. Let’s confirm two quick details (offline mode):'
           : 'Thanks — I need a couple of quick details before running the compliance check (offline mode):'
       });
@@ -1608,24 +1708,25 @@
 
   function handlePreset(preset) {
     resetAll();
-    state.draftInput = preset.text;
-    if (isLiveBackend()) {
-      state.draftInput = '';
-      state.extracted = extractSignals(preset.text);
-      GATES.forEach((g) => {
-        const ext = state.extracted[g.id];
-        state.answers[g.id] = g.type === 'multi' ? (ext ? ext.value.slice() : []) : (ext ? ext.value : null);
-      });
-      state.projectSummary = `Loaded preset: ${preset.shortLabel}.`;
-      state.messages.push({ role: 'user', text: preset.text });
-      state.messages.push({ role: 'assistant', text: `Loaded complete preset **${preset.shortLabel}** and mapped all 9 gates deterministically. You can also reply in the chat or inspect/override the 9 gates below.` });
-      state.showReport = true;
-      render();
-      const rep = document.getElementById('step-3-report');
-      if (rep) rep.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else {
-      runOfflineFallback(preset.text);
-    }
+    const prepared = preparePresetState(preset);
+    state.draftInput = '';
+    state.extracted = prepared.extracted;
+    state.answers = prepared.answers;
+    state.gateProvenance = prepared.gateProvenance;
+    state.isPresetReport = true;
+    state.activePresetLabel = prepared.activePresetLabel;
+    state.projectSummary = prepared.projectSummary;
+    state.awaitingConfirmation = false;
+    state.showReport = true;
+    state.gatesExpanded = false;
+    state.messages.push({ role: 'user', text: preset.text });
+    state.messages.push({
+      role: 'assistant',
+      text: `Loaded worked example ${preset.shortLabel} with pre-filled answers (marked "preset example"). Review or edit any answer below to see how the result changes.`
+    });
+    render();
+    const rep = document.getElementById('step-3-report');
+    if (rep) rep.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function openDrawer(eyebrow, title, bodyHtml) {
@@ -1848,14 +1949,7 @@
     `;
   }
 
-  function provLabel(p) {
-    if (p === 'overridden') return 'overridden';
-    if (p === 'confirmed') return 'confirmed';
-    if (p === 'inferred') return 'inferred';
-    return 'unset';
-  }
-
-  function renderConfirmationCard() {
+    function renderConfirmationCard() {
     if (!state.awaitingConfirmation) return '';
     const rel = getRelevantGates(state.answers);
     const missing = getMissingRelevantGates(state.answers);
@@ -2150,7 +2244,10 @@
           <ol>${v.ruleTrace.map((line) => `<li>${esc(line)}</li>`).join('')}</ol>
           <div style="margin-top:8px;font-size:12px;color:#475569;">
             <strong>Gate Provenance:</strong>
-            ${GATES.map((g) => `<span class="mono" style="margin-right:8px;">G${g.number}=${esc(provLabel(state.gateProvenance[g.id]))}</span>`).join('')}
+            ${getRelevantGates(state.answers).map((gid) => {
+              const g = GATES.find((x) => x.id === gid);
+              return g ? `<span class="mono" style="margin-right:8px;">G${g.number}=${esc(provLabel(state.gateProvenance[g.id]))}</span>` : '';
+            }).join('')}
           </div>
         </details>
       </section>
@@ -2266,6 +2363,7 @@
         }
         state.error = '';
         let allConflicts = [];
+        const nextProv = { ...state.gateProvenance };
         state.fallbackQuestions.forEach((q) => {
           const picked = q.options.find((o) => o.id === state.fallbackSelections[q.id]);
           if (!picked) return;
@@ -2273,10 +2371,22 @@
           state.answers = applied.answers;
           state.extracted = applied.extracted;
           allConflicts = allConflicts.concat(applied.conflicts);
+          const conflictedIds = new Set(applied.conflicts.map((c) => c.gateId));
+          Object.entries(picked.maps || {}).forEach(([k, val]) => {
+            if (k === 'addFlags' || k === 'gate_9_clear_pii') {
+              nextProv.gate_9_data_dynamic = 'confirmed';
+            } else if (!conflictedIds.has(k)) {
+              nextProv[k] = isGateUnset(val) ? 'unset' : 'confirmed';
+            }
+          });
+        });
+        GATES.forEach((g) => {
+          if (g.type !== 'multi' && isGateUnset(state.answers[g.id])) nextProv[g.id] = 'unset';
+          else if (!nextProv[g.id]) nextProv[g.id] = g.type === 'multi' ? 'inferred' : 'inferred';
         });
         state.conflicts = allConflicts;
         state.fallbackQuestions = [];
-        state.gateProvenance = buildGateProvenance(state.answers, 'offline');
+        state.gateProvenance = nextProv;
         const missing = getMissingRelevantGates(state.answers);
         if (allConflicts.length > 0) {
           state.projectSummary = `Clarified offline with ${allConflicts.length} conflict(s) preserved at higher risk for review.`;
