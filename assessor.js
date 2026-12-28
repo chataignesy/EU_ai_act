@@ -1572,6 +1572,47 @@
     return result;
   }
 
+  function getVerdictCardMeta(v) {
+    const ai = v.aiActLevel;
+    let aiTone = 'verdict-undetermined';
+    let aiTag = '◌ Incomplete';
+    let aiRank = 0;
+    if (ai === 'PROHIBITED') { aiTone = 'verdict-blocked'; aiTag = '⛔ Blocked'; aiRank = 4; }
+    else if (ai === 'HIGH') { aiTone = 'verdict-high'; aiTag = '▲ High'; aiRank = 3; }
+    else if (ai === 'REVIEW_REQUIRED' || ai === 'OUT_OF_DOMAIN') { aiTone = 'verdict-medium'; aiTag = '◆ Review'; aiRank = 2; }
+    else if (ai === 'LOWER' || ai === 'NONE') { aiTone = 'verdict-low'; aiTag = '● Lower'; aiRank = 1; }
+
+    let roleTone = 'verdict-low';
+    let roleTag = '● Role';
+    let roleRank = 1;
+    if (v.art25Flip) { roleTone = 'verdict-blocked'; roleTag = '⛔ Role flip'; roleRank = 4; }
+    else if (/3\(23\)/.test(String(v.aiActRole || ''))) { roleTone = 'verdict-medium'; roleTag = '◆ Assess'; roleRank = 2; }
+    else if (v.aiActRole === 'UNDETERMINED') { roleTone = 'verdict-undetermined'; roleTag = '◌ Incomplete'; roleRank = 0; }
+
+    let doraTone = 'verdict-undetermined';
+    let doraTag = '◌ Incomplete';
+    let doraRank = 0;
+    if (v.doraLevel === 'HIGH') { doraTone = 'verdict-high'; doraTag = '▲ High'; doraRank = 3; }
+    else if (v.doraLevel === 'MODERATE') { doraTone = 'verdict-medium'; doraTag = '◆ Moderate'; doraRank = 2; }
+    else if (v.doraLevel === 'LOW') { doraTone = 'verdict-low'; doraTag = '● Low'; doraRank = 1; }
+
+    let mrmTone = 'verdict-undetermined';
+    let mrmTag = '◌ Incomplete';
+    let mrmRank = 0;
+    if (v.mrmTier === 'BLOCKED') { mrmTone = 'verdict-blocked'; mrmTag = '⛔ Blocked'; mrmRank = 4; }
+    else if (v.mrmTier === 'Tier 1') { mrmTone = 'verdict-high'; mrmTag = '▲ Tier 1'; mrmRank = 3; }
+    else if (v.mrmTier === 'Tier 2') { mrmTone = 'verdict-medium'; mrmTag = '◆ Tier 2'; mrmRank = 2; }
+    else if (v.mrmTier === 'Separate Assessment Required') { mrmTone = 'verdict-medium'; mrmTag = '◆ Separate'; mrmRank = 2; }
+    else if (v.mrmTier === 'Tier 3' || /Fixed-Rule/i.test(String(v.mrmTier || ''))) { mrmTone = 'verdict-low'; mrmTag = '● Lower'; mrmRank = 1; }
+
+    return [
+      { id: 'ai_act', label: 'EU AI Act Risk Tier', value: v.aiActTier, toneClass: aiTone, severityTag: aiTag, severityRank: aiRank },
+      { id: 'role', label: 'Value-Chain Role', value: v.aiActRole, toneClass: roleTone, severityTag: roleTag, severityRank: roleRank },
+      { id: 'dora', label: 'DORA Exposure Level', value: v.doraLevel, toneClass: doraTone, severityTag: doraTag, severityRank: doraRank },
+      { id: 'mrm_tier', label: 'Recommended MRM Tier', value: v.mrmTier, toneClass: mrmTone, severityTag: mrmTag, severityRank: mrmRank }
+    ];
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       GATES,
@@ -1591,6 +1632,7 @@
       buildSummarySentence,
       pickTopActions,
       groupRequirementsByStage,
+      getVerdictCardMeta,
       extractSignals,
       getRelevantGates,
       buildPlainEnglishQuestions,
@@ -2356,12 +2398,15 @@
     const priorityWarnings = v.warnings.filter((w) => w.severity === 'critical' || w.severity === 'warning');
     const infoWarnings = v.warnings.filter((w) => w.severity === 'info');
 
-    const renderWarningList = (list) => list.map((w) => `
+    const renderWarningList = (list) => list.map((w) => {
+      const prefix = w.severity === 'critical' ? '⛔ Critical' : w.severity === 'warning' ? '▲ Warning' : 'ℹ Note';
+      return `
       <div class="warn-box warn-${w.severity}">
-        <div class="warn-title">${esc(w.title)} <span class="mono warn-cite">${esc(w.citation)}</span></div>
+        <div class="warn-title"><span><span class="warn-prefix">${prefix}</span>${esc(w.title)}</span> <span class="mono warn-cite">${esc(w.citation)}</span></div>
         <div class="warn-detail">${esc(w.detail)}</div>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     const presetNoticeHtml = state.isPresetReport ? `
       <div class="preset-notice">
@@ -2503,10 +2548,15 @@
         <div class="verdict-summary-banner">${esc(summaryText)}</div>
 
         <div class="verdict-grid">
-          <div class="verdict-card ${verdictToneAi(v.aiActLevel)}"><div class="verdict-label">EU AI Act Risk Tier</div><div class="verdict-value">${esc(v.aiActTier)}</div></div>
-          <div class="verdict-card ${v.art25Flip ? 'verdict-critical' : 'verdict-neutral'}"><div class="verdict-label">Value-Chain Role</div><div class="verdict-value">${esc(v.aiActRole)}</div></div>
-          <div class="verdict-card ${verdictToneDora(v.doraLevel)}"><div class="verdict-label">DORA Exposure Level</div><div class="verdict-value">${esc(v.doraLevel)}</div></div>
-          <div class="verdict-card ${v.mrmTier === 'BLOCKED' ? 'verdict-critical' : v.mrmTier === 'Tier 1' ? 'verdict-high' : 'verdict-blue'}"><div class="verdict-label">Recommended MRM Tier</div><div class="verdict-value">${esc(v.mrmTier)}</div></div>
+          ${getVerdictCardMeta(v).map((c) => `
+            <div class="verdict-card ${c.toneClass}">
+              <div class="verdict-card-head">
+                <div class="verdict-label">${esc(c.label)}</div>
+                <span class="verdict-sev-tag">${esc(c.severityTag)}</span>
+              </div>
+              <div class="verdict-value">${esc(c.value)}</div>
+            </div>
+          `).join('')}
         </div>
 
         ${priorityWarnings.length ? `<div class="warn-stack">${renderWarningList(priorityWarnings)}</div>` : ''}

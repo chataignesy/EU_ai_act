@@ -669,3 +669,27 @@ test('UIUX A2: summary sentence, top actions, and stage-grouped checklist work a
   assert.equal(unmappedGroups[0].unassigned, true);
   assert.equal(unmappedGroups[0].items[0].req.id, 'ZZZ-99');
 });
+
+test('UIUX B1: severity color roles distinguish lower AI Act from high DORA and incomplete verdicts', () => {
+  const g7 = assessor.evaluateUseCase(g7Complete(), mrmData);
+  const g7Cards = assessor.getVerdictCardMeta(g7);
+  const g7Ai = g7Cards.find((c) => c.id === 'ai_act');
+  const g7Dora = g7Cards.find((c) => c.id === 'dora');
+  assert.equal(g7Ai.toneClass, 'verdict-low');
+  assert.equal(g7Dora.toneClass, 'verdict-high');
+  assert.ok(g7Dora.severityRank > g7Ai.severityRank);
+
+  const g8 = assessor.evaluateUseCase({ ...g6Complete(), gate_5_role: 'vendor_rebranded_repurposed', gate_8_dora_hosting: 'external_critical' }, mrmData);
+  const g8Role = assessor.getVerdictCardMeta(g8).find((c) => c.id === 'role');
+  assert.equal(g8Role.toneClass, 'verdict-blocked');
+
+  const blocked = assessor.evaluateUseCase({ ...emptyAnswers(), gate_1_scope: 'ai_ml', gate_2_prohibited: 'yes' }, mrmData);
+  assert.equal(assessor.getVerdictCardMeta(blocked).find((c) => c.id === 'ai_act').toneClass, 'verdict-blocked');
+  assert.equal(assessor.getVerdictCardMeta(blocked).find((c) => c.id === 'mrm_tier').toneClass, 'verdict-blocked');
+
+  const undet = assessor.evaluateUseCase(emptyAnswers(), mrmData);
+  for (const card of assessor.getVerdictCardMeta(undet)) {
+    assert.equal(card.toneClass, 'verdict-undetermined');
+    assert.equal(card.severityRank, 0);
+  }
+});
