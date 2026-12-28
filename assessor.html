@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Act &amp; DORA Use-Case Intake Assessor | Credit Risk MRM v2.0</title>
+  <link rel="stylesheet" href="styles.css?v=3b2" />
+</head>
+<body>
+  <header class="top-header">
+    <div class="container">
+      <div class="header-top">
+        <div class="title-block">
+          <div class="eyebrow">
+            <nav class="page-switcher no-print" aria-label="Application pages">
+              <a href="index.html" class="page-switch-link">Diff Explorer</a>
+              <a href="assessor.html" class="page-switch-link active" aria-current="page">Use-Case Assessor</a>
+            </nav>
+            <span class="badge-scope">Conversational Stage 1 Intake</span>
+          </div>
+          <h1>AI Act &amp; DORA <span class="mono-arrow">Use-Case</span> Assessor</h1>
+          <p class="subtitle">
+            One unified assistant: describe your project, answer a couple of tailored plain-English questions directly in chat,
+            and get an auditable <strong>deterministic</strong> EU AI Act, DORA, and Credit Risk MRM v2.0 determination.
+          </p>
+        </div>
+        <div class="milestone-stack" aria-label="Regulatory effective dates">
+          <div class="milestone-pill pill-dora">
+            <span class="dot"></span>
+            <span><strong>DORA</strong> Live &middot; 17 Jan 2025</span>
+          </div>
+          <div class="milestone-pill pill-ai-live">
+            <span class="dot"></span>
+            <span><strong>Art. 4 / 5 / GPAI / 50</strong> Live</span>
+          </div>
+          <div class="milestone-pill pill-ai-due">
+            <span class="dot"></span>
+            <span><strong>Annex III High-Risk</strong> &middot; 2 Dec 2027</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="assessor-view" aria-live="polite"></div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>
+        Personal open-source architectural tool based on Level 1 Credit Risk MRM Policy v1.0 (1 Jan 2027),
+        EU AI Act Reg. (EU) 2024/1689 (consolidated 27 Jul 2026 via Reg. (EU) 2026/1744), and DORA Reg. (EU) 2022/2554.
+        <strong>Not legal or regulatory advice.</strong>
+      </p>
+      <p class="footer-meta">Subscription CLI &amp; API-key backends via <code>server.py</code> &middot; Data source: <code>data/mrm_v1_to_v2_diff.json</code></p>
+    </div>
+  </footer>
+
+  <!-- Slide-over Inspector Drawer -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+  <aside id="inspector-drawer" class="inspector-drawer hidden" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <div class="drawer-header">
+      <div>
+        <div id="drawer-eyebrow" class="drawer-eyebrow"></div>
+        <h2 id="drawer-title" class="drawer-title"></h2>
+      </div>
+      <button type="button" id="drawer-close" class="drawer-close" aria-label="Close inspector">&times;</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <script src="data/mrm_v1_to_v2_diff.js"></script>
+  <script src="assessor.js?v=3b2"></script>
+</body>
+</html>

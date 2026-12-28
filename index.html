@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MRM Framework v1.0 &rarr; v2.0 Diff Explorer | EU AI Act &amp; DORA</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top-header">
+    <div class="container">
+      <div class="header-top">
+        <div class="title-block">
+          <div class="eyebrow">
+            <nav class="page-switcher no-print" aria-label="Application pages">
+              <a href="index.html" class="page-switch-link active" aria-current="page">Diff Explorer</a>
+              <a href="assessor.html" class="page-switch-link">Use-Case Assessor</a>
+            </nav>
+            <span class="badge-scope">Option A &middot; Credit Risk MRM</span>
+            <span class="eyebrow-sep">&middot;</span>
+            <span id="meta-benchmark">Benchmark: Credit Risk MRM Policy v1.0 (1 Jan 2027)</span>
+          </div>
+          <h1>MRM Framework <span class="mono-arrow">v1.0 &rarr; v2.0</span> Diff Explorer</h1>
+          <p class="subtitle">
+            Architectural delta separating <strong>prudential credit MRM</strong>,
+            <strong>EU AI Act</strong> (algorithmic accountability), and
+            <strong>DORA</strong> (ICT &amp; vendor resilience) — joined by 3 explicit Convergence Bridges.
+          </p>
+        </div>
+        <div class="milestone-stack" aria-label="Regulatory effective dates">
+          <div class="milestone-pill pill-dora">
+            <span class="dot"></span>
+            <span><strong>DORA</strong> Live &middot; 17 Jan 2025</span>
+          </div>
+          <div class="milestone-pill pill-ai-live">
+            <span class="dot"></span>
+            <span><strong>Art. 4 / 5 / GPAI / 50</strong> Live</span>
+          </div>
+          <div class="milestone-pill pill-ai-due">
+            <span class="dot"></span>
+            <span><strong>Annex III High-Risk</strong> &middot; 2 Dec 2027</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-strip" id="kpi-strip" aria-live="polite"></div>
+    </div>
+  </header>
+
+  <div class="sticky-controls">
+    <div class="container controls-inner">
+      <div class="layer-toggles" role="group" aria-label="Toggle framework layers">
+        <span class="controls-label">Layers</span>
+        <button type="button" class="toggle-pill active layer-0" data-toggle="showBaseline" aria-pressed="true">
+          <span class="swatch swatch-l0"></span>Layer 0: v1.0 Baseline
+        </button>
+        <button type="button" class="toggle-pill active layer-1" data-toggle="showAiAct" aria-pressed="true">
+          <span class="swatch swatch-l1"></span>Layer 1: EU AI Act
+        </button>
+        <button type="button" class="toggle-pill active layer-2" data-toggle="showDora" aria-pressed="true">
+          <span class="swatch swatch-l2"></span>Layer 2: DORA
+        </button>
+        <button type="button" class="toggle-pill layer-bridge" data-toggle="highlightBridges" aria-pressed="false">
+          <span class="swatch swatch-bridge"></span>Highlight Bridges
+        </button>
+      </div>
+
+      <nav class="tab-bar" role="tablist" aria-label="Explorer views">
+        <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="lifecycle">
+          7-Stage Lifecycle Diff
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="chapters">
+          Chapter Redlines <span class="tab-count">28+11</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="operational">
+          Risk Score, KRIs &amp; Tests
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="examples">
+          Worked Examples <span class="tab-count">G.6–G.8</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="register">
+          Requirements Register
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <main class="container main-content">
+    <div id="active-bridge-banner" class="bridge-banner hidden" role="status"></div>
+    <section id="app-view" aria-live="polite"></section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>
+        Personal open-source architectural reference based on Level 1 Credit Risk MRM Policy v1.0 (1 Jan 2027),
+        EU AI Act Reg. (EU) 2024/1689 (consolidated 27 Jul 2026 via Reg. (EU) 2026/1744), and DORA Reg. (EU) 2022/2554.
+        <strong>Not legal or regulatory advice.</strong>
+      </p>
+      <p class="footer-meta">Data source: <code>data/mrm_v1_to_v2_diff.json</code> &middot; Offline-ready &middot; Zero external dependencies</p>
+    </div>
+  </footer>
+
+  <!-- Slide-over Inspector Drawer -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+  <aside id="inspector-drawer" class="inspector-drawer hidden" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <div class="drawer-header">
+      <div>
+        <div id="drawer-eyebrow" class="drawer-eyebrow"></div>
+        <h2 id="drawer-title" class="drawer-title"></h2>
+      </div>
+      <button type="button" id="drawer-close" class="drawer-close" aria-label="Close inspector">&times;</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <script src="data/mrm_v1_to_v2_diff.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

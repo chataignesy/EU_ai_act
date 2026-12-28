@@ -1,0 +1,1830 @@
+(function (root) {
+  'use strict';
+
+  const PRESETS = [
+    {
+      id: 'preset_g6',
+      shortLabel: 'Mortgage ML Score (G.6)',
+      badge: 'High AI Act · Mod DORA',
+      badgeClass: 'badge-ai',
+      text: 'In-house gradient-boosted tree (GBDT) machine learning model estimating PD and creditworthiness for retail mortgage applicants. Built and hosted internally on our own analytics platform with no external vendor API. Feeds automated credit decisions in a core retail portfolio representing 18% of credit RWEA. No prohibited practices, no customer chatbot interface, no special-category data for bias testing, and no automatic dynamic self-updating in production.'
+    },
+    {
+      id: 'preset_g7',
+      shortLabel: 'Regulatory RAG Copilot (G.7)',
+      badge: 'Lower AI Act · High DORA',
+      badgeClass: 'badge-dora',
+      text: 'Internal generative AI RAG assistant and copilot used by risk modellers to query CRR, EBA Guidelines, ECB Guide to Internal Models, and internal MRM policies. Users interact directly with the chatbot via an internal portal. Calls a third-party commercial LLM API (external GPAI provider) and sends confidential supervisory documents and policy drafts. Used for internal decision-support only—does not score natural persons or evaluate creditworthiness. No prohibited practices.'
+    },
+    {
+      id: 'preset_g8',
+      shortLabel: 'Vendor SaaS + Fine-Tuning (G.8)',
+      badge: 'Dual Peak · Art. 25 Flip',
+      badgeClass: 'badge-netnew',
+      text: 'Cloud-hosted vendor SaaS AI platform for consumer and retail credit underwriting decisions in our core online origination flow (2.8% of credit RWEA, automated credit decisions). Originally bought off-the-shelf, but our data science team plans to fine-tune the vendor model on 5 years of internal arrears data and expand its intended purpose to sole proprietors. No prohibited practices and no chatbot UI.'
+    },
+    {
+      id: 'preset_fraud',
+      shortLabel: 'Payment Fraud ML (Carve-Out)',
+      badge: '5(b) Carve-Out',
+      badgeClass: 'badge-bridge',
+      text: 'In-house standalone machine learning model used solely to detect financial fraud and flag suspicious card payment transactions in real time. Does not perform creditworthiness assessment or establish a credit score. Hosted internally on a critical payment platform with no customer chatbot and no prohibited practices. Medium materiality (1% to 5%).'
+    },
+    {
+      id: 'preset_ltv',
+      shortLabel: 'LTV Spreadsheet (§2.3.3)',
+      badge: 'Fixed-Rule Tool',
+      badgeClass: 'badge-unchanged',
+      text: 'Internal Excel calculator applying a fixed deterministic formula to compute Loan-to-Value (LTV = loan amount divided by latest collateral valuation). No statistical estimation, no judgement, no machine learning, no AI, and no external API or vendor dependency. Low-criticality internal spreadsheet.'
+    }
+  ];
+
+  const GATES = [
+    {
+      id: 'gate_1_scope',
+      number: 1,
+      title: 'Model / AI System Scope',
+      question: 'How does this application produce its outputs?',
+      citation: 'v1.0 §2.3.3–2.3.4 · AIA Art. 3(1) · AIR-10',
+      type: 'single',
+      options: [
+        { value: 'ai_ml', label: 'Machine learning / advanced AI', hint: 'GBDT, neural networks, clustering, NLP, anomaly detection, or ensemble models.' },
+        { value: 'genai_rag', label: 'Generative AI / LLM / RAG', hint: 'Assistants, copilots, coding agents (e.g., Claude Code), data-vetting LLMs, or policy Q&A.' },
+        { value: 'simple_scorecard', label: 'Traditional statistical / scorecard', hint: 'Logistic regression, GLM, survival model, or expert-weighted scorecard.' },
+        { value: 'fixed_rules', label: 'Fixed deterministic rules / calculator', hint: 'Exact formula (e.g., LTV spreadsheet) with zero estimation or inference.' }
+      ]
+    },
+    {
+      id: 'gate_2_prohibited',
+      number: 2,
+      title: 'Prohibited AI Screen',
+      question: 'Does the use case involve any EU AI Act prohibited practice?',
+      citation: 'AIA Art. 5 (live Feb 2025; new bans Dec 2026) · AIR-11',
+      type: 'single',
+      options: [
+        { value: 'no', label: 'No prohibited practices', hint: 'Confirmed clear of Article 5 red lines.' },
+        { value: 'yes', label: 'Yes / possibly involves a prohibited practice', hint: 'Triggers mandatory hard stop — cannot proceed.' }
+      ]
+    },
+    {
+      id: 'gate_3_natural_person_credit',
+      number: 3,
+      title: 'Natural Persons & Creditworthiness',
+      question: 'Does this system evaluate the creditworthiness or establish a credit score of natural persons (retail consumers or sole proprietors)?',
+      citation: 'AIA Annex III, Point 5(b) · v1.0 §28.3.1',
+      type: 'single',
+      options: [
+        { value: 'yes', label: 'Yes — natural persons (retail / sole proprietors)', hint: 'Candidate Annex III, Point 5(b) High-Risk creditworthiness AI.' },
+        { value: 'corporate_only', label: 'Corporate / legal entities only', hint: 'No natural-person credit scoring; governed primarily by prudential CRR/MRM & DORA.' },
+        { value: 'no', label: 'No creditworthiness or credit scoring', hint: 'E.g., internal data-vetting / coding tool, policy RAG, or standalone fraud monitoring.' }
+      ]
+    },
+    {
+      id: 'gate_4_fraud_derogation',
+      number: 4,
+      title: 'Fraud Carve-Out & Art. 6(3) Profiling Check',
+      question: 'Does the system qualify for the pure financial-fraud carve-out, or does it profile natural persons?',
+      citation: 'AIA Annex III 5(b) · Art. 6(3)–(4) · v1.0 §28.3.1 · AIR-01',
+      type: 'single',
+      options: [
+        { value: 'pure_fraud', label: 'Solely detects financial fraud', hint: 'Explicitly carved out of Annex III 5(b) — boundary must be documented.' },
+        { value: 'profiles_natural_persons', label: 'Profiles natural persons (credit / scoring / risk)', hint: 'Art. 6(3) non-materiality derogation NEVER applies to profiling of natural persons.' },
+        { value: 'non_material_support', label: 'Narrow preparatory / QA / admin task (no profiling)', hint: 'May document an Art. 6(3) derogation under Art. 6(4) if Annex III-listed.' }
+      ]
+    },
+    {
+      id: 'gate_5_role',
+      number: 5,
+      title: 'Value-Chain Role & Art. 25 Flip',
+      question: 'How is the system sourced, built, or customized?',
+      citation: 'AIA Arts. 3, 25, 26 · v1.0 §15.2.8 · AIR-24',
+      type: 'single',
+      options: [
+        { value: 'in_house', label: 'Built in-house by the Bank', hint: 'Bank is both Provider and Deployer.' },
+        { value: 'vendor_as_is', label: 'Third-party vendor / API / cloud LLM used as intended', hint: 'Bank acts as Deployer; vendor remains Provider.' },
+        { value: 'vendor_modified', label: 'Vendor model rebranded, repurposed, or fine-tuned on Bank data', hint: 'Triggers Art. 25 risk — flips Bank from Deployer → Provider.' }
+      ]
+    },
+    {
+      id: 'gate_6_interaction_gpai',
+      number: 6,
+      title: 'Transparency & GPAI Backbone',
+      question: 'Do humans interact directly with it, does it generate synthetic content, or does it rely on a third-party GPAI/LLM model?',
+      citation: 'AIA Art. 50 (live 2 Aug 2026) · Arts. 51–55 · AIR-15 · AIR-19',
+      type: 'single',
+      options: [
+        { value: 'direct_interaction_gpai', label: 'Direct AI interaction + third-party GPAI / LLM', hint: 'Triggers Art. 50 disclosure AND upstream GPAI documentation (Arts. 53–55).' },
+        { value: 'direct_interaction_only', label: 'Direct AI interaction (no external GPAI)', hint: 'Triggers Art. 50 user disclosure (live today).' },
+        { value: 'synthetic_content', label: 'Generates synthetic text, audio, image, or video', hint: 'Triggers Art. 50 machine-readable marking/labeling where applicable.' },
+        { value: 'none', label: 'None of the above (back-end batch / scoring API)', hint: 'No Art. 50 interaction disclosure triggered.' }
+      ]
+    },
+    {
+      id: 'gate_7_autonomy_materiality',
+      number: 7,
+      title: 'Decision Autonomy & Prudential Materiality',
+      question: 'What is the model’s role in credit decisions and its materiality?',
+      citation: 'v1.0 §7.2.2–7.2.5 (Materiality & Tier overrides)',
+      type: 'single',
+      options: [
+        { value: 'automated_core', label: 'Automated credit decisions without individual human review (or ≥5% RWEA/ECL)', hint: 'High materiality → Tier 1.' },
+        { value: 'irb_or_medium', label: 'IRB / IFRS 9 / capital support or 1%–5% RWEA/ECL (human-reviewed)', hint: 'Medium materiality (IRB never below Tier 2).' },
+        { value: 'low_support', label: 'Internal decision-support (<1% RWEA/ECL)', hint: 'Low prudential materiality; external LLM/High-Risk overrides still apply.' }
+      ]
+    },
+    {
+      id: 'gate_8_dora_hosting',
+      number: 8,
+      title: 'DORA ICT & Third-Party Dependency',
+      question: 'Where does the application run, and does it support a critical or important banking function?',
+      citation: 'DORA Arts. 8, 28–30 (live 17 Jan 2025) · DOR-01 · DOR-06',
+      type: 'single',
+      options: [
+        { value: 'external_critical', label: 'External SaaS / cloud ML PaaS / AWS Bedrock / LLM API (critical or important)', hint: 'High DORA exposure — Register of Info, concentration check, Art. 30 contract & exit plan.' },
+        { value: 'external_non_critical', label: 'External SaaS / API (non-critical supporting tool)', hint: 'Moderate DORA exposure — standard ICT third-party oversight & Register of Info.' },
+        { value: 'internal_critical', label: 'Internal Bank infrastructure (critical credit / payment function)', hint: 'Moderate DORA exposure — Art. 9 security, Art. 11 fallback & resilience testing.' },
+        { value: 'internal_low', label: 'Internal Bank infrastructure (low-criticality / local tool)', hint: 'Low DORA exposure — standard internal ICT hygiene.' }
+      ]
+    },
+    {
+      id: 'gate_9_data_dynamic',
+      number: 9,
+      title: 'Data Sensitivity & Dynamic Updating (Check all that apply)',
+      question: 'Do any of these heightened risk flags apply to the data or production behavior?',
+      citation: 'AIA Art. 10(5) · DORA Art. 9 · v1.0 §7.2.5 · §28.2.3',
+      type: 'multi',
+      options: [
+        { value: 'confidential_external_api', label: 'Confidential / supervisory / customer PII sent to an external API / cloud LLM', hint: 'Escalates DORA to HIGH — mandates zero-retention, DLP & non-training clauses.' },
+        { value: 'special_category_bias', label: 'Processes special-category data solely for bias detection/correction', hint: 'Triggers AIA Art. 10(5) strict safeguards [AIR-12].' },
+        { value: 'dynamic_production_updates', label: 'Dynamic model updating itself automatically in production', hint: 'Triggers v1.0 §7.2.5 Tier 1 override & MRC approval (§28.2.4).' }
+      ]
+    }
+  ];
+
+  const INTERVIEW_SYSTEM_PROMPT = `You are a senior banking Model Risk Management (MRM) intake advisor for a Dutch/EU bank.
+You understand credit risk modelling and AI engineering terms deeply: AIRB, RRE (Residential Real Estate), CRE, IFRS 9, PD/LGD/EAD, data vetting/validation, Claude Code, AWS Bedrock, Azure OpenAI, Vertex AI, RAG, GBDT, credit underwriting, and AML/fraud.
+
+Your job is to guide the user through a short, laser-relevant, plain-English clarification BEFORE a deterministic 9-gate engine computes the official EU AI Act, DORA, and MRM v2.0 determination.
+
+STRICT QUALITY RULES:
+1. Tailor EVERY question directly to what the user ACTUALLY described. NEVER ask irrelevant boilerplate questions!
+   - Example: If the user says "use Claude Code through AWS Bedrock to do data vetting for an RRE AIRB model", ask about: (a) whether raw customer/mortgage loan data (PII) goes into Bedrock or only code/schema/aggregated stats, (b) whether Bedrock/Claude Code generates & runs data-quality checks reviewed by human modellers vs. making automated model-data decisions, and (c) AWS Bedrock contract/region/DORA status (EU region, zero-retention/no-training, Register of Info). NEVER ask if it summarizes documents, has a customer chatbot, or scores borrowers directly!
+2. Do NOT recite legal article numbers inside your questions — keep questions practical and business/engineering-focused.
+3. Ask ONLY 2 to 3 crisp questions per turn. Aim to reach status="ready" in ONE clarification round after the user replies (or immediately if all facts are already crystal clear).
+4. Respond with STRICT JSON ONLY — no markdown prose outside the JSON object.
+
+Schema A — when 2–3 project-specific facts are genuinely needed:
+{
+  "status": "need_clarification",
+  "understood_summary": "1–2 sharp sentences confirming what you understood about their specific project.",
+  "questions": [
+    {
+      "id": "q1",
+      "question": "Specific, project-tailored plain-English question",
+      "why_it_matters": "Short 5–10 word practical reason",
+      "quick_options": ["Concise realistic answer A", "Concise realistic answer B"]
+    }
+  ]
+}
+
+Schema B — when ready to map all 9 gates:
+{
+  "status": "ready",
+  "project_summary": "2–3 sentence summary of the clarified project and how it is used.",
+  "gates": {
+    "gate_1_scope": "ai_ml" | "genai_rag" | "simple_scorecard" | "fixed_rules",
+    "gate_2_prohibited": "yes" | "no",
+    "gate_3_natural_person_credit": "yes" | "corporate_only" | "no",
+    "gate_4_fraud_derogation": "pure_fraud" | "profiles_natural_persons" | "non_material_support",
+    "gate_5_role": "in_house" | "vendor_as_is" | "vendor_modified",
+    "gate_6_interaction_gpai": "direct_interaction_gpai" | "direct_interaction_only" | "synthetic_content" | "none",
+    "gate_7_autonomy_materiality": "automated_core" | "irb_or_medium" | "low_support",
+    "gate_8_dora_hosting": "external_critical" | "external_non_critical" | "internal_critical" | "internal_low",
+    "gate_9_data_dynamic": ["confidential_external_api", "special_category_bias", "dynamic_production_updates"]
+  },
+  "rationales": {
+    "gate_1_scope": "Short evidence quote/reason from the user",
+    "gate_2_prohibited": "Short evidence quote/reason from the user",
+    "gate_3_natural_person_credit": "Short evidence quote/reason from the user",
+    "gate_4_fraud_derogation": "Short evidence quote/reason from the user",
+    "gate_5_role": "Short evidence quote/reason from the user",
+    "gate_6_interaction_gpai": "Short evidence quote/reason from the user",
+    "gate_7_autonomy_materiality": "Short evidence quote/reason from the user",
+    "gate_8_dora_hosting": "Short evidence quote/reason from the user",
+    "gate_9_data_dynamic": "Short evidence quote/reason from the user"
+  }
+}
+
+Mapping guidance:
+- A data-vetting / coding / QA tool supporting an RRE AIRB model (like Claude Code via AWS Bedrock) does NOT directly score natural persons -> gate_3="no", gate_4="non_material_support", gate_7="irb_or_medium" (feeds AIRB model quality), gate_1="genai_rag", gate_5="vendor_as_is", gate_6="direct_interaction_gpai", gate_8="external_critical" (if AWS Bedrock/cloud LLM supports AIRB data vetting). Add "confidential_external_api" to gate_9 ONLY if raw borrower PII or confidential supervisory files are sent to the external cloud LLM.`;
+
+  function isDataVettingOrCodingContext(text) {
+    return /\b(data\s+vetting|data\s+validation|data\s+quality|code\s+(?:review|generation|assistant)|claude\s+code|coding\s+agent|python\s+scripts?|etl|pipeline\s+checks?|unit\s+tests?)\b/i.test(String(text || ''));
+  }
+
+  function extractSignals(rawText) {
+    const t = String(rawText || '').trim();
+    const lc = t.toLowerCase();
+    const out = {};
+
+    const record = (gateId, value, evidence) => {
+      out[gateId] = { value, inferred: value !== null, evidence: evidence || [] };
+    };
+
+    if (!t) {
+      GATES.forEach((g) => record(g.id, g.type === 'multi' ? [] : null, []));
+      return out;
+    }
+
+    const isDevVetting = isDataVettingOrCodingContext(t);
+    const tScope = t.replace(/\bno\s+(?:customer\s+)?chatbot(?:\s+ui)?\b/gi, '');
+    const tRole = t.replace(/\bno\s+external\s+(?:vendor\s+)?(?:api|dependency|saas|llm)\b/gi, '');
+
+    // Gate 1: Scope
+    const hasNoAi = /\b(no\s+(?:statistical|machine\s+learning|ml|ai|estimation)|deterministic|fixed\s+(?:formula|rules?)|excel\s+calculator|spreadsheet)\b/i.test(tScope) &&
+      !/\b(gbdt|neural|xgboost|lightgbm|llm|rag|chatbot|copilot|generative|claude|bedrock|openai|gemini)\b/i.test(tScope);
+    if (hasNoAi) {
+      record('gate_1_scope', 'fixed_rules', ['Detected fixed deterministic formula / spreadsheet (no estimation or AI)']);
+    } else if (/\b(rag|llm|large\s+language|generative\s+ai|genai|copilot|chatbot|gpt|claude(?:\s+code)?|llama|gemini|bedrock|azure\s+openai|vertex\s+ai|prompt)\b/i.test(tScope)) {
+      record('gate_1_scope', 'genai_rag', ['Detected GenAI / LLM / coding-agent / RAG technology']);
+    } else if (/\b(machine\s+learning|gbdt|gradient[- ]boosted|xgboost|lightgbm|random\s+forest|neural\s+net|deep\s+learning|anomaly\s+detection|\bml\b|saas\s+ai\s+platform)\b/i.test(tScope)) {
+      record('gate_1_scope', 'ai_ml', ['Detected ML / advanced AI technique']);
+    } else if (/\b(logistic\s+regression|scorecard|\bglm\b|survival\s+model|econometric)\b/i.test(tScope)) {
+      record('gate_1_scope', 'simple_scorecard', ['Detected traditional statistical / scorecard method']);
+    } else {
+      record('gate_1_scope', null, []);
+    }
+
+    // Gate 2: Prohibited AI
+    const negProhibited = /\bno\s+prohibited(?:\s+ai)?\s+practices?\b|\bclear\s+of\s+article\s*5\b|\bno\s+art(?:icle|\.)?\s*5\b/i.test(t);
+    const posProhibited = /\b(social\s+scoring|subliminal|emotion\s+recognition|emotion\s+inference|biometric\s+categori[sz]ation|manipulative\s+technique|exploit\w*\s+vulnerabilit|cognitive\s+behavio\w*\s+manipulation)\b/i.test(t);
+    if (posProhibited && !negProhibited) {
+      record('gate_2_prohibited', 'yes', ['Detected potential Article 5 prohibited AI term']);
+    } else if (negProhibited) {
+      record('gate_2_prohibited', 'no', ['Explicitly confirms no prohibited AI practices']);
+    } else if (hasNoAi || isDevVetting) {
+      record('gate_2_prohibited', 'no', [isDevVetting ? 'Internal data-vetting / engineering workflow (no Art. 5 practice)' : 'Not an AI system']);
+    } else {
+      record('gate_2_prohibited', null, []);
+    }
+
+    // Gate 3: Natural persons & creditworthiness
+    const negCredit = /\b(does\s+not\s+(?:score|perform\s+creditworthiness|evaluate\s+creditworthiness)|no\s+credit\s+scoring|not\s+for\s+creditworthiness|standalone\s+.*fraud)\b/i.test(t);
+    const corpOnly = /\b(corporate[- ]only|legal\s+entit(?:y|ies)\s+only|wholesale\s+only|large\s+corporates?\s+only|no\s+natural\s+persons?|sovereigns?|banks\s+portfolio)\b/i.test(t);
+    const retailCredit = /\b(retail\s+mortgage|mortgage\s+applicants?|consumer\s+loans?|consumers?\s+and\s+retail|retail\s+credit|sole\s+proprietors?|natural\s+persons?|creditworthiness|credit\s+scor(?:e|ing)|underwriting)\b/i.test(t);
+    if (isDevVetting && !retailCredit) {
+      record('gate_3_natural_person_credit', 'no', ['Data-vetting / QA tool supports model development rather than scoring retail borrowers directly']);
+    } else if (corpOnly) {
+      record('gate_3_natural_person_credit', 'corporate_only', ['Detected corporate / legal-entities-only scope']);
+    } else if (negCredit) {
+      record('gate_3_natural_person_credit', 'no', ['Explicitly excludes creditworthiness / credit scoring']);
+    } else if (retailCredit) {
+      record('gate_3_natural_person_credit', 'yes', ['Detected natural-person creditworthiness / scoring signal']);
+    } else if (hasNoAi) {
+      record('gate_3_natural_person_credit', 'no', ['Fixed-rule tool']);
+    } else {
+      record('gate_3_natural_person_credit', null, []);
+    }
+
+    // Gate 4: Fraud / Art. 6(3)
+    const pureFraud = /\b(solely\s+(?:to\s+)?detect\s+(?:financial\s+)?fraud|standalone\s+.*fraud\s+detection|pure\s+fraud\s+detection)\b/i.test(t);
+    if (pureFraud) {
+      record('gate_4_fraud_derogation', 'pure_fraud', ['Detected standalone / solely financial fraud detection']);
+    } else if (isDevVetting && out.gate_3_natural_person_credit.value === 'no') {
+      record('gate_4_fraud_derogation', 'non_material_support', ['Internal QA / data-vetting support (no natural-person profiling)']);
+    } else if (out.gate_3_natural_person_credit.value === 'yes') {
+      record('gate_4_fraud_derogation', 'profiles_natural_persons', ['Natural-person credit scoring profiles individuals (no Art. 6(3) exception)']);
+    } else {
+      record('gate_4_fraud_derogation', null, []);
+    }
+
+    // Gate 5: Value-chain role
+    const vendorMod = /\b(fine[- ]tun\w*|rebrand\w*|repurpos\w*|substantially\s+modif\w*|expand\w*\s+(?:its\s+)?intended\s+purpose)\b/i.test(tRole) &&
+      /\b(vendor|third[- ]party|saas|purchased|bought|off[- ]the[- ]shelf|bedrock|claude|openai)\b/i.test(tRole);
+    const vendorAsIs = /\b(vendor|third[- ]party|saas|commercial\s+llm\s+api|external\s+.*api|gpai\s+provider|off[- ]the[- ]shelf|purchased|aws\s+bedrock|bedrock|claude\s+code|azure\s+openai|vertex\s+ai)\b/i.test(tRole);
+    const inHouse = /\b(in[- ]house|built\s+(?:and\s+hosted\s+)?internally|developed\s+internally)\b/i.test(tRole);
+    if (vendorMod) {
+      record('gate_5_role', 'vendor_modified', ['Detected vendor model fine-tuning / repurposing (Art. 25 role-flip signal)']);
+    } else if (inHouse && !vendorAsIs) {
+      record('gate_5_role', 'in_house', ['Detected in-house Bank development']);
+    } else if (vendorAsIs) {
+      record('gate_5_role', 'vendor_as_is', ['Detected third-party vendor / cloud LLM platform (e.g., AWS Bedrock / SaaS / API)']);
+    } else if (inHouse) {
+      record('gate_5_role', 'in_house', ['Detected in-house Bank development']);
+    } else {
+      record('gate_5_role', null, []);
+    }
+
+    // Gate 6: Transparency & GPAI
+    const noChatbot = /\bno\s+(?:customer\s+)?chatbot\b|\bno\s+chatbot\s+ui\b/i.test(t);
+    const hasCloudGpai = /\b(llm\s+api|gpai|general[- ]purpose\s+ai|commercial\s+llm|foundation\s+model|aws\s+bedrock|bedrock|claude(?:\s+code)?|azure\s+openai|vertex\s+ai|gpt|llama|rag)\b/i.test(tRole);
+    const hasInteraction = (/\b(chatbot|copilot|assistant|portal|users?\s+interact\s+directly|direct\w*\s+interact|claude\s+code)\b/i.test(t) && !noChatbot);
+    const hasSynthetic = /\b(synthetic\s+(?:content|media|audio|image|video)|watermark\w*|deepfake)\b/i.test(t);
+    if (hasInteraction && hasCloudGpai) {
+      record('gate_6_interaction_gpai', 'direct_interaction_gpai', ['Detected direct staff/developer interaction with third-party GPAI/LLM']);
+    } else if (hasInteraction) {
+      record('gate_6_interaction_gpai', 'direct_interaction_only', ['Detected direct AI interaction (Art. 50)']);
+    } else if (hasSynthetic) {
+      record('gate_6_interaction_gpai', 'synthetic_content', ['Detected synthetic content generation (Art. 50)']);
+    } else if (noChatbot || hasNoAi) {
+      record('gate_6_interaction_gpai', 'none', ['Explicitly no chatbot / direct interaction UI']);
+    } else {
+      record('gate_6_interaction_gpai', null, []);
+    }
+
+    // Gate 7: Autonomy & materiality
+    const autoCore = /\b(automated\s+credit\s+decisions?|without\s+(?:individual\s+)?human\s+review|core\s+online\s+origination|core\s+retail\s+portfolio)\b/i.test(t) ||
+      /(\b(?:[5-9]|[1-9]\d)%|\b1[0-9]%)\s+of\s+(?:credit\s+)?rwea\b/i.test(t);
+    const lowSupport = /\b(internal\s+decision[- ]support|productivity\s+tool|policy\s+q&a|low[- ]criticality|0%\s+rwea|<\s*1%\s+rwea)\b/i.test(t);
+    const medMat = /\b(airb|irb|rre|cre|ifrs\s*9|medium\s+materiality|1%\s*(?:to|–|-)\s*5%|2\.?\d*%)\b/i.test(t);
+    if (autoCore) {
+      record('gate_7_autonomy_materiality', 'automated_core', ['Detected automated credit decisioning or >=5% RWEA materiality']);
+    } else if (lowSupport) {
+      record('gate_7_autonomy_materiality', 'low_support', ['Detected internal decision-support / low prudential materiality']);
+    } else if (medMat) {
+      record('gate_7_autonomy_materiality', 'irb_or_medium', ['Detected AIRB / IRB / RRE / IFRS 9 context']);
+    } else {
+      record('gate_7_autonomy_materiality', null, []);
+    }
+
+    // Gate 8: DORA hosting
+    const extApi = /\b(external\s+(?:vendor\s+|commercial\s+)?(?:llm\s+)?api|cloud[- ]hosted|vendor\s+saas|saas\s+ai|hyperscaler|external\s+ml\s+paas|commercial\s+llm|aws\s+bedrock|bedrock|azure\s+openai|vertex\s+ai)\b/i.test(tRole);
+    const noExt = /\bno\s+external\s+(?:vendor\s+)?(?:api|dependency)\b|\bhosted\s+internally\b|\binternal\s+excel\b/i.test(t);
+    const lowCrit = /\b(low[- ]criticality|local\s+tool|excel\s+calculator|spreadsheet)\b/i.test(t);
+    const critFn = /\b(critical|core\s+(?:retail|online|payment)|supervisory\s+documents?|credit\s+underwriting|mortgage|payment\s+platform|airb|irb|rre)\b/i.test(t);
+    if (extApi && critFn) {
+      record('gate_8_dora_hosting', 'external_critical', ['Detected external cloud LLM / SaaS supporting AIRB / critical credit function']);
+    } else if (extApi) {
+      record('gate_8_dora_hosting', 'external_non_critical', ['Detected external vendor / API hosting']);
+    } else if (noExt && lowCrit) {
+      record('gate_8_dora_hosting', 'internal_low', ['Detected internal low-criticality tool']);
+    } else if (noExt || (critFn && !extApi && lc.includes('internal'))) {
+      record('gate_8_dora_hosting', 'internal_critical', ['Detected internal hosting supporting a critical function']);
+    } else {
+      record('gate_8_dora_hosting', null, []);
+    }
+
+    // Gate 9: Data sensitivity flags
+    const flags = [];
+    const ev9 = [];
+    if (/\b(confidential\s+supervisory|supervisory\s+documents?|policy\s+drafts?|customer\s+pii|raw\s+loan|mortgage\s+data)\b/i.test(t) && extApi) {
+      flags.push('confidential_external_api');
+      ev9.push('Confidential / supervisory / customer data sent to external cloud/API');
+    }
+    if (/\b(special[- ]category|sensitive\s+data\s+.*bias)\b/i.test(t) && !/\bno\s+special[- ]category\b/i.test(t)) {
+      flags.push('special_category_bias');
+      ev9.push('Special-category data for bias testing');
+    }
+    if (/\b(dynamic\s+self[- ]updating|updates?\s+itself\s+(?:automatically|in\s+production)|online\s+learning\s+in\s+production)\b/i.test(t) && !/\bno\s+(?:automatic\s+)?dynamic\b/i.test(t)) {
+      flags.push('dynamic_production_updates');
+      ev9.push('Dynamic self-updating model in production');
+    }
+    record('gate_9_data_dynamic', flags, ev9);
+
+    return out;
+  }
+
+  function getRelevantGates(answers) {
+    if (answers.gate_1_scope === 'fixed_rules') return ['gate_1_scope', 'gate_8_dora_hosting'];
+    if (answers.gate_2_prohibited === 'yes') return ['gate_1_scope', 'gate_2_prohibited'];
+    const list = ['gate_1_scope', 'gate_2_prohibited', 'gate_3_natural_person_credit'];
+    if (answers.gate_3_natural_person_credit === 'yes' || answers.gate_4_fraud_derogation === 'pure_fraud') {
+      list.push('gate_4_fraud_derogation');
+    }
+    list.push('gate_5_role', 'gate_6_interaction_gpai', 'gate_7_autonomy_materiality', 'gate_8_dora_hosting', 'gate_9_data_dynamic');
+    return list;
+  }
+
+  /**
+   * Context-aware offline fallback questions (only used when no live CLI/API LLM is connected).
+   */
+  function buildPlainEnglishQuestions(answers, rawText) {
+    const t = String(rawText || '');
+    const isDevVetting = isDataVettingOrCodingContext(t);
+    const qs = [];
+
+    if (isDevVetting) {
+      qs.push({
+        id: 'q_vetting_data',
+        title: '1. What data actually reaches the external AI / cloud LLM?',
+        subtitle: 'Data-vetting on AIRB / RRE portfolios carries different DORA & confidentiality risk depending on what leaves the data warehouse.',
+        options: [
+          {
+            id: 'schema_code_only',
+            label: 'Code, schemas, and aggregated checks only (no raw customer/loan PII)',
+            hint: 'Human modellers run the generated vetting scripts inside the Bank warehouse.',
+            maps: { gate_9_clear_pii: true }
+          },
+          {
+            id: 'raw_pii_to_cloud',
+            label: 'Raw loan / borrower records or confidential credit files sent into the LLM',
+            hint: 'Escalates DORA to HIGH — mandates EU residency, zero-retention & no-training clauses.',
+            maps: { addFlags: ['confidential_external_api'], gate_8_dora_hosting: 'external_critical' }
+          }
+        ]
+      });
+      qs.push({
+        id: 'q_vetting_autonomy',
+        title: '2. How are the data-vetting outputs used before feeding the model?',
+        subtitle: 'Confirms this stays an engineering QA assistant rather than directly altering AIRB estimates or retail decisions.',
+        options: [
+          {
+            id: 'human_qa_only',
+            label: 'Modellers review every script/finding before any AIRB data change',
+            hint: 'Standard QA/engineering workflow; not directly scoring borrowers.',
+            maps: { gate_3_natural_person_credit: 'no', gate_4_fraud_derogation: 'non_material_support', gate_7_autonomy_materiality: answers.gate_7_autonomy_materiality || 'irb_or_medium' }
+          },
+          {
+            id: 'auto_modifies_data',
+            label: 'Automatically modifies/cleanses production AIRB inputs without human review',
+            hint: 'Higher operational/model-risk tier — affects regulatory capital inputs.',
+            maps: { gate_3_natural_person_credit: 'no', gate_7_autonomy_materiality: 'automated_core' }
+          }
+        ]
+      });
+      return qs;
+    }
+
+    // Generic short-description questions (credit/RAG/other)
+    if (!answers.gate_3_natural_person_credit || !answers.gate_7_autonomy_materiality) {
+      qs.push({
+        id: 'q_credit_impact',
+        title: '1. How does this tool affect customers and credit decisions?',
+        subtitle: 'Separates internal support tools, fraud filters, and retail credit scoring.',
+        options: [
+          { id: 'auto_retail_credit', label: 'Scores or approves/rejects individual retail borrowers automatically', hint: 'Online mortgage or consumer loan underwriting.', maps: { gate_3_natural_person_credit: 'yes', gate_4_fraud_derogation: 'profiles_natural_persons', gate_7_autonomy_materiality: 'automated_core' } },
+          { id: 'assist_staff', label: 'Assists internal staff only (no score or credit decision)', hint: 'Internal advisor copilot, policy Q&A, or analysis helper.', maps: { gate_3_natural_person_credit: 'no', gate_4_fraud_derogation: 'non_material_support', gate_7_autonomy_materiality: 'low_support' } },
+          { id: 'retail_irb_medium', label: 'Feeds IRB / IFRS 9 / capital parameters (human-reviewed)', hint: 'Medium-to-high prudential materiality.', maps: { gate_3_natural_person_credit: 'yes', gate_4_fraud_derogation: 'profiles_natural_persons', gate_7_autonomy_materiality: 'irb_or_medium' } },
+          { id: 'corporate_only', label: 'Corporate / legal entities only', hint: 'No retail consumers or sole proprietors.', maps: { gate_3_natural_person_credit: 'corporate_only', gate_7_autonomy_materiality: 'irb_or_medium' } },
+          { id: 'pure_fraud', label: 'Detects financial fraud only', hint: 'Carved out from Annex III creditworthiness.', maps: { gate_3_natural_person_credit: 'no', gate_4_fraud_derogation: 'pure_fraud', gate_7_autonomy_materiality: 'irb_or_medium' } }
+        ]
+      });
+    }
+
+    if (!answers.gate_5_role || !answers.gate_8_dora_hosting) {
+      qs.push({
+        id: 'q_sourcing',
+        title: `${qs.length + 1}. Who builds it, and where will it run?`,
+        subtitle: 'Identifies Bank vs. vendor ownership and external cloud / LLM API exposure.',
+        options: [
+          { id: 'inhouse_internal', label: 'Built in-house on Bank infrastructure', hint: 'No external SaaS or commercial LLM API.', maps: { gate_5_role: 'in_house', gate_8_dora_hosting: 'internal_critical' } },
+          { id: 'external_api_as_is', label: 'External cloud LLM / SaaS used as provided', hint: 'e.g., AWS Bedrock, OpenAI, Gemini, or vendor SaaS.', maps: { gate_5_role: 'vendor_as_is', gate_8_dora_hosting: 'external_critical' } },
+          { id: 'vendor_finetuned', label: 'Vendor model fine-tuned or repurposed on Bank data', hint: 'Can flip Bank into Provider role under Art. 25.', maps: { gate_5_role: 'vendor_modified', gate_8_dora_hosting: 'external_critical' } }
+        ]
+      });
+    }
+
+    if (!answers.gate_1_scope || !answers.gate_6_interaction_gpai) {
+      qs.push({
+        id: 'q_interaction',
+        title: `${qs.length + 1}. What technology powers it, and do users interact directly?`,
+        subtitle: 'Checks AI scope and direct-interaction transparency obligations.',
+        options: [
+          { id: 'chat_external_llm', label: 'Interactive LLM / GenAI / coding tool via external provider', hint: 'Staff or customers prompt it directly.', maps: { gate_1_scope: 'genai_rag', gate_6_interaction_gpai: 'direct_interaction_gpai' } },
+          { id: 'backend_ml', label: 'Back-end ML / statistical pipeline (no prompt UI)', hint: 'Feeds scoring, dashboards, or risk models.', maps: { gate_1_scope: answers.gate_1_scope || 'ai_ml', gate_6_interaction_gpai: 'none' } },
+          { id: 'fixed_formula', label: 'Fixed deterministic formula / Excel calculator', hint: 'No AI, no estimation.', maps: { gate_1_scope: 'fixed_rules', gate_6_interaction_gpai: 'none' } }
+        ]
+      });
+    }
+
+    if (!answers.gate_2_prohibited) {
+      qs.push({
+        id: 'q_safety_data',
+        title: `${qs.length + 1}. Red-line & sensitive-data check`,
+        subtitle: 'Rules out prohibited practices and checks external data sensitivity.',
+        options: [
+          { id: 'clean_internal', label: 'No prohibited practices — no raw customer PII sent externally', hint: 'Standard internal data boundary.', maps: { gate_2_prohibited: 'no', addFlags: [] } },
+          { id: 'clean_external_pii', label: 'No prohibited practices — customer PII / credit files sent to external API', hint: 'Triggers strict DLP & zero-retention controls.', maps: { gate_2_prohibited: 'no', addFlags: ['confidential_external_api'] } },
+          { id: 'prohibited_risk', label: 'Might involve manipulation, social scoring, or emotion inference', hint: 'Requires immediate compliance escalation.', maps: { gate_2_prohibited: 'yes', addFlags: [] } }
+        ]
+      });
+    }
+
+    return qs;
+  }
+
+  function buildSubscriptionPrompt(description, history) {
+    const turns = Array.isArray(history) ? history : [];
+    const lines = [
+      INTERVIEW_SYSTEM_PROMPT,
+      '',
+      '---',
+      'PROJECT DESCRIPTION FROM USER:',
+      String(description || '').trim() || '(no description provided)'
+    ];
+    if (turns.length > 0) {
+      lines.push('', 'CONVERSATION HISTORY:');
+      turns.forEach((m) => lines.push(`${m.role === 'assistant' ? 'ASSISTANT' : 'USER'}: ${m.content}`));
+    }
+    lines.push('', 'Return ONLY the JSON object (Schema A or Schema B).');
+    return lines.join('\n');
+  }
+
+  function parseLlmJson(rawText) {
+    const txt = String(rawText || '').trim();
+    if (!txt) return { ok: false, error: 'Empty response from assistant.' };
+
+    let cleaned = txt.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace < 0 || lastBrace <= firstBrace) {
+      return { ok: false, error: 'Assistant did not return a JSON object.' };
+    }
+    cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+
+    let obj;
+    try {
+      obj = JSON.parse(cleaned);
+    } catch (err) {
+      return { ok: false, error: `Invalid JSON syntax: ${err.message}` };
+    }
+
+    if (!obj || (obj.status !== 'need_clarification' && obj.status !== 'ready')) {
+      return { ok: false, error: 'JSON must include "status": "need_clarification" or "ready".' };
+    }
+
+    if (obj.status === 'need_clarification') {
+      if (!Array.isArray(obj.questions) || obj.questions.length === 0) {
+        return { ok: false, error: 'need_clarification requires a non-empty questions array.' };
+      }
+      return { ok: true, payload: obj };
+    }
+
+    if (!obj.gates || typeof obj.gates !== 'object') {
+      return { ok: false, error: 'ready response requires a gates object.' };
+    }
+    const normalizedGates = {};
+    for (const g of GATES) {
+      const val = obj.gates[g.id];
+      const allowed = new Set(g.options.map((o) => o.value));
+      if (g.type === 'multi') {
+        normalizedGates[g.id] = Array.isArray(val) ? val.filter((x) => allowed.has(x)) : [];
+      } else {
+        normalizedGates[g.id] = (val && allowed.has(val)) ? val : null;
+      }
+    }
+    return {
+      ok: true,
+      payload: {
+        status: 'ready',
+        project_summary: String(obj.project_summary || ''),
+        gates: normalizedGates,
+        rationales: (obj.rationales && typeof obj.rationales === 'object') ? obj.rationales : {}
+      }
+    };
+  }
+
+  function addUnique(arr, items) {
+    items.forEach((it) => { if (it && !arr.includes(it)) arr.push(it); });
+  }
+
+  function evaluateUseCase(answers, mrmData) {
+    const scope = answers.gate_1_scope;
+    const prohibited = answers.gate_2_prohibited;
+    const natCredit = answers.gate_3_natural_person_credit;
+    const fraudGate = answers.gate_4_fraud_derogation;
+    const roleAns = answers.gate_5_role;
+    const gpaiAns = answers.gate_6_interaction_gpai;
+    const matAns = answers.gate_7_autonomy_materiality;
+    const doraAns = answers.gate_8_dora_hosting;
+    const flags = Array.isArray(answers.gate_9_data_dynamic) ? answers.gate_9_data_dynamic : [];
+
+    const reqIds = [];
+    const bridgeIds = [];
+    const kriIds = [];
+    const warnings = [];
+    const ruleTrace = [];
+    const liveToday = [];
+    const dueDec2027 = [];
+
+    let doraLevel = 'LOW';
+    if (doraAns === 'external_critical' || flags.includes('confidential_external_api')) {
+      doraLevel = 'HIGH';
+      ruleTrace.push('Gate 8/9: External SaaS / cloud LLM API with critical function or confidential data → DORA HIGH.');
+    } else if (doraAns === 'external_non_critical' || doraAns === 'internal_critical') {
+      doraLevel = 'MODERATE';
+      ruleTrace.push(`Gate 8: ${doraAns === 'external_non_critical' ? 'Non-critical external vendor/API' : 'Internal critical function'} → DORA MODERATE.`);
+    } else {
+      doraLevel = 'LOW';
+      ruleTrace.push('Gate 8: Internal low-criticality tool → DORA LOW.');
+    }
+
+    if (scope === 'fixed_rules') {
+      ruleTrace.push('Gate 1: Fixed deterministic rules without estimation/AI → Out of AI Act & MRM validation scope (v1.0 §2.3.3).');
+      if (doraLevel === 'HIGH' || doraLevel === 'MODERATE') {
+        addUnique(reqIds, ['DOR-01']);
+        addUnique(liveToday, ['DORA Register of Information & ICT asset tagging (live 17 Jan 2025)']);
+      }
+      if (doraLevel === 'HIGH') {
+        addUnique(reqIds, ['DOR-06', 'DOR-07']);
+        addUnique(kriIds, ['KRI-17', 'KRI-18']);
+        addUnique(bridgeIds, ['bridge_2', 'bridge_3']);
+        addUnique(liveToday, ['DORA Art. 30 contractual clauses & exit plan (live 17 Jan 2025)']);
+      }
+      warnings.push({
+        severity: 'info',
+        title: 'Record in separate EUC / fixed-rule tool register (v1.0 §2.3.3)',
+        detail: 'Tools applying fixed rules without estimation or judgement are not validated as models, but still need an owner and basic access, change, and accuracy controls.',
+        citation: 'v1.0 §2.3.3 [DEF-04]'
+      });
+      return {
+        aiActTier: 'OUT OF AI SCOPE (§2.3.3)',
+        aiActLevel: 'NONE',
+        aiActRole: 'N/A',
+        art25Flip: false,
+        doraLevel,
+        mrmTier: 'Fixed-Rule Tool (§2.3.3)',
+        quadrant: 'OOS',
+        deadlines: { liveToday, dueDec2027 },
+        warnings,
+        triggeredReqIds: reqIds,
+        triggeredBridgeIds: bridgeIds,
+        triggeredKriIds: kriIds,
+        triggeredTestTypes: 'none',
+        ruleTrace
+      };
+    }
+
+    if (prohibited === 'yes') {
+      ruleTrace.push('Gate 2: Potential Article 5 prohibited AI practice detected → HARD STOP.');
+      warnings.push({
+        severity: 'critical',
+        title: 'HARD STOP — Prohibited AI Practice (Article 5)',
+        detail: 'No model, AI system, or credit-supporting tool may be designed, procured, or deployed if it involves a prohibited practice. Temporary approval (§11.4.1) cannot bypass Article 5.',
+        citation: 'AIA Art. 5 · v2.0 §2.3.6 · §11.4.1 · [AIR-11]'
+      });
+      return {
+        aiActTier: 'PROHIBITED',
+        aiActLevel: 'PROHIBITED',
+        aiActRole: 'Blocked (Art. 5)',
+        art25Flip: false,
+        doraLevel,
+        mrmTier: 'BLOCKED',
+        quadrant: 'BLOCKED',
+        deadlines: {
+          liveToday: ['AIA Art. 5 Prohibition (live since 2 Feb 2025; new bans 2 Dec 2026) — Escalate to Legal/Compliance immediately'],
+          dueDec2027: []
+        },
+        warnings,
+        triggeredReqIds: ['AIR-11'],
+        triggeredBridgeIds: [],
+        triggeredKriIds: [],
+        triggeredTestTypes: 'none',
+        ruleTrace
+      };
+    }
+
+    addUnique(reqIds, ['AIR-10', 'AIR-11', 'SKL-05']);
+    addUnique(liveToday, [
+      'AIA Art. 4 AI literacy for staff operating/overseeing system (live 2 Feb 2025)',
+      'AIA Art. 5 prohibited-AI screening logged at initiation (live 2 Feb 2025)'
+    ]);
+
+    let aiActTier = 'MINIMAL RISK (AI System)';
+    let aiActLevel = 'LOWER';
+    let isHighRisk = false;
+
+    if (natCredit === 'yes') {
+      if (fraudGate === 'pure_fraud') {
+        aiActTier = 'CARVED OUT (Pure Fraud — 5(b))';
+        aiActLevel = 'LOWER';
+        ruleTrace.push('Gate 3/4: Used solely to detect financial fraud → explicitly carved out of Annex III Point 5(b).');
+        addUnique(reqIds, ['AIR-01']);
+        warnings.push({
+          severity: 'warning',
+          title: 'Document the Pure Fraud Carve-Out Boundary',
+          detail: 'Annex III Point 5(b) excludes AI systems used solely for detecting financial fraud. If fraud signals are later reused in creditworthiness or limit decisions, the system flips into High-Risk scope.',
+          citation: 'AIA Annex III 5(b) · Art. 6(4) · [AIR-01]'
+        });
+      } else if (fraudGate === 'non_material_support') {
+        aiActTier = 'MINIMAL RISK (Art. 6(3) Derogation)';
+        aiActLevel = 'LOWER';
+        addUnique(reqIds, ['AIR-01']);
+        ruleTrace.push('Gate 4: Narrow non-profiling preparatory task → document Art. 6(3) derogation under Art. 6(4) prior to use.');
+        warnings.push({
+          severity: 'warning',
+          title: 'Pre-Deployment Art. 6(4) Documentation Required',
+          detail: 'Whenever an Annex III-listed system is claimed not to be high-risk under Art. 6(3), the assessment must be documented before the system is put into service.',
+          citation: 'AIA Art. 6(3)–(4) · v1.0 §28.4.2 [AIR-01]'
+        });
+      } else if (scope === 'simple_scorecard') {
+        isHighRisk = true;
+        aiActTier = 'HIGH-RISK CANDIDATE (§28.3.2 Legal Opinion)';
+        aiActLevel = 'HIGH';
+        ruleTrace.push('Gate 1/3: Simple statistical scorecard for natural-person credit → High-Risk candidate pending Legal Art. 3(1) opinion (v1.0 §28.3.2).');
+        warnings.push({
+          severity: 'warning',
+          title: 'Legal Opinion Needed on Simple Statistical Scorecards (§28.3.2)',
+          detail: 'Whether a logistic regression scorecard qualifies as an AI system under Art. 3(1) is a legal determination. Until Legal records its opinion, retail scoring/IRB models are treated as High-Risk candidates.',
+          citation: 'v1.0 §28.3.2 · AIA Art. 3(1)'
+        });
+      } else {
+        isHighRisk = true;
+        aiActTier = 'HIGH-RISK (Annex III 5(b))';
+        aiActLevel = 'HIGH';
+        ruleTrace.push('Gate 3/4: Evaluates creditworthiness / credit score of natural persons (non-fraud, profiling) → HIGH-RISK Annex III 5(b).');
+      }
+    } else if (fraudGate === 'pure_fraud') {
+      aiActTier = 'CARVED OUT (Pure Fraud — 5(b))';
+      aiActLevel = 'LOWER';
+      addUnique(reqIds, ['AIR-01']);
+      ruleTrace.push('Gate 4: Standalone financial fraud detection → carved out of Annex III 5(b).');
+      warnings.push({
+        severity: 'warning',
+        title: 'Pure Fraud Carve-Out — Keep System Boundaries Isolated',
+        detail: 'Pure fraud detection is explicitly excluded from Annex III Point 5(b). Ensure fraud scores are not silently repurposed into credit underwriting or credit-limit decisions.',
+        citation: 'AIA Annex III 5(b) · [AIR-01]'
+      });
+    } else if (natCredit === 'corporate_only') {
+      aiActTier = 'MINIMAL RISK (Outside Annex III 5(b))';
+      aiActLevel = 'LOWER';
+      ruleTrace.push('Gate 3: Corporate / legal entities only → outside Annex III 5(b) (natural persons). Prudential CRR/RTS-AM controls govern.');
+      warnings.push({
+        severity: 'info',
+        title: 'Corporate-Only Portfolio — Outside Annex III 5(b)',
+        detail: 'Annex III Point 5(b) covers creditworthiness of natural persons (including sole proprietors in NL/EU practice). Keep monitoring if sole proprietors or personal guarantees enter the portfolio.',
+        citation: 'AIA Annex III 5(b) · v1.0 §23 / §28.3.1'
+      });
+    } else if (gpaiAns === 'direct_interaction_gpai' || gpaiAns === 'direct_interaction_only' || gpaiAns === 'synthetic_content' || scope === 'genai_rag') {
+      aiActTier = 'LIMITED RISK (Art. 50 / GPAI)';
+      aiActLevel = 'LOWER';
+      ruleTrace.push('Gate 6: Direct AI interaction / synthetic content / GPAI backbone without Annex III credit scoring → LIMITED RISK (Art. 50).');
+    } else {
+      ruleTrace.push('Gate 3/6: In-scope AI system outside Annex III 5(b) and Art. 50 → MINIMAL RISK.');
+    }
+
+    let art25Flip = false;
+    let aiActRole = 'Deployer (Art. 26)';
+    if (roleAns === 'in_house') {
+      aiActRole = 'Provider + Deployer';
+      ruleTrace.push('Gate 5: Built in-house → Bank is both Provider and Deployer.');
+    } else if (roleAns === 'vendor_modified') {
+      art25Flip = true;
+      aiActRole = 'Deployer → Provider Flip (Art. 25)';
+      ruleTrace.push('Gate 5: Vendor model rebranded, repurposed, or fine-tuned → Art. 25 flips Bank from Deployer to Provider.');
+      if (isHighRisk) {
+        addUnique(reqIds, ['AIR-24']);
+        warnings.push({
+          severity: 'critical',
+          title: 'Article 25 Role-Flip Triggered: Bank Becomes Provider',
+          detail: 'Fine-tuning on internal data, rebranding, or expanding the intended purpose of a third-party High-Risk AI system flips the Bank from Deployer to Provider — inheriting Annex IV docs, Instructions for Use, Annex VI conformity assessment, Art. 49 registration, and 10-year retention.',
+          citation: 'AIA Art. 25 · v2.0 §15.2.8 · [AIR-24]'
+        });
+      }
+    } else if (gpaiAns === 'direct_interaction_gpai') {
+      aiActRole = 'Deployer (Upstream GPAI)';
+      ruleTrace.push('Gate 5/6: Uses third-party GPAI/LLM platform as intended → Deployer (upstream vendor = GPAI Provider).');
+    } else {
+      aiActRole = 'Deployer (Art. 26)';
+      ruleTrace.push('Gate 5: Off-the-shelf vendor used strictly as intended → Deployer.');
+    }
+
+    if (gpaiAns === 'direct_interaction_gpai' || gpaiAns === 'direct_interaction_only' || gpaiAns === 'synthetic_content' || scope === 'genai_rag') {
+      addUnique(reqIds, ['AIR-19']);
+      addUnique(liveToday, ['AIA Art. 50 AI interaction disclosure / synthetic marking (live 2 Aug 2026)']);
+    }
+    if (gpaiAns === 'direct_interaction_gpai' || scope === 'genai_rag') {
+      addUnique(reqIds, ['AIR-15']);
+      addUnique(bridgeIds, ['bridge_2']);
+      addUnique(liveToday, ['AIA Arts. 53–55 upstream GPAI documentation verification (live 2 Aug 2025)']);
+    }
+
+    if (isHighRisk) {
+      addUnique(reqIds, ['AIR-02', 'AIR-03', 'AIR-04', 'AIR-05', 'AIR-06', 'AIR-07', 'AIR-08', 'AIR-09', 'AIR-18', 'AIR-20', 'AIR-22', 'AIR-24']);
+      addUnique(kriIds, ['KRI-14', 'KRI-15', 'KRI-16', 'KRI-18']);
+      addUnique(bridgeIds, ['bridge_1', 'bridge_3']);
+      addUnique(dueDec2027, [
+        'Annex III 5(b) Deployer duties: Art. 27 FRIA, Art. 26(2) human oversight, Art. 26(6) ≥6-mo logs, Art. 26(11) notice & Art. 86 explanation right',
+        'Art. 73–74 serious AI incident reporting unified via Bridge 3'
+      ]);
+      if (roleAns === 'in_house' || art25Flip) {
+        addUnique(reqIds, ['AIR-13', 'AIR-14', 'AIR-16', 'AIR-17', 'AIR-21', 'AIR-23']);
+        addUnique(dueDec2027, [
+          'Provider duties (in-house / Art. 25 flip): Annex IV docs, Art. 13 Instructions, Annex VI conformity & EU DoC, Art. 49 DB readiness, Art. 72 post-market monitoring & 10-yr retention (Art. 18)'
+        ]);
+      } else {
+        addUnique(reqIds, ['AIR-14']);
+        addUnique(bridgeIds, ['bridge_2']);
+      }
+      if (flags.includes('special_category_bias')) {
+        addUnique(reqIds, ['AIR-12']);
+        addUnique(dueDec2027, ['AIA Art. 10(5) special-category data safeguards for bias correction']);
+      }
+    }
+
+    if (doraLevel === 'HIGH') {
+      addUnique(reqIds, ['DOR-01', 'DOR-02', 'DOR-03', 'DOR-04', 'DOR-05', 'DOR-06', 'DOR-07', 'DOR-08']);
+      addUnique(bridgeIds, ['bridge_1', 'bridge_2', 'bridge_3']);
+      addUnique(kriIds, ['KRI-17', 'KRI-18']);
+      addUnique(liveToday, [
+        'DORA Arts. 8 & 28–29 Register of Information & concentration check (live 17 Jan 2025)',
+        'DORA Art. 30 mandatory contracts, non-training clause, audit rights & exit plan (live 17 Jan 2025)',
+        'DORA Arts. 9, 11, 17–23 & 25–26 DLP, fallback, incident reporting & resilience testing (live 17 Jan 2025)'
+      ]);
+    } else if (doraLevel === 'MODERATE') {
+      addUnique(reqIds, ['DOR-01', 'DOR-02', 'DOR-03', 'DOR-04', 'DOR-05', 'DOR-07']);
+      addUnique(bridgeIds, ['bridge_1', 'bridge_3']);
+      addUnique(kriIds, ['KRI-18']);
+      if (roleAns === 'vendor_as_is' || roleAns === 'vendor_modified') {
+        addUnique(reqIds, ['DOR-08']);
+        addUnique(bridgeIds, ['bridge_2']);
+      }
+      addUnique(liveToday, ['DORA Arts. 8, 9, 11, 17–23 & 25 ICT resilience, fallback & testing (live 17 Jan 2025)']);
+    }
+
+    if (aiActLevel === 'LOWER' && doraLevel === 'HIGH') {
+      warnings.push({
+        severity: 'warning',
+        title: 'Low AI Act Risk ≠ Low AI Risk (DORA Asymmetry)',
+        detail: 'Although this system is outside Annex III High-Risk, external cloud LLM / SaaS dependency with critical or confidential data triggers full DORA Arts. 28–30 obligations TODAY—with no December 2027 grace period.',
+        citation: 'DORA Arts. 9, 28–30 · v2.0 G.7 pattern'
+      });
+    }
+
+    let mrmTier = 'Tier 3';
+    if (matAns === 'automated_core' || flags.includes('dynamic_production_updates')) {
+      mrmTier = 'Tier 1';
+      if (flags.includes('dynamic_production_updates')) {
+        warnings.push({
+          severity: 'warning',
+          title: 'Dynamic Self-Updating Model Override (Tier 1)',
+          detail: 'Under v1.0 §7.2.5 and §28.2.4, dynamic models updating in production are automatically Tier 1 and require explicit MRC approval plus parameter-movement limits.',
+          citation: 'v1.0 §7.2.5 · §28.2.3–28.2.4 [MLR-04]'
+        });
+      }
+    } else if (matAns === 'irb_or_medium' || isHighRisk || doraLevel === 'HIGH') {
+      mrmTier = 'Tier 2';
+    }
+    ruleTrace.push(`Gate 7 / §7.2.5: Recommended MRM tier → ${mrmTier}.`);
+
+    let quadrant = 'OOS';
+    if (aiActLevel === 'HIGH' && doraLevel === 'HIGH') quadrant = 'G.8';
+    else if (aiActLevel === 'HIGH') quadrant = 'G.6';
+    else if (doraLevel === 'HIGH') quadrant = 'G.7';
+
+    let triggeredTestTypes = 'none';
+    const needsMlTests = isHighRisk || scope === 'ai_ml';
+    const needsGenAiTests = scope === 'genai_rag' || gpaiAns === 'direct_interaction_gpai';
+    if (needsMlTests && needsGenAiTests) triggeredTestTypes = 'both';
+    else if (needsGenAiTests) triggeredTestTypes = 'genai';
+    else if (needsMlTests) triggeredTestTypes = 'ml';
+
+    if (mrmData && Array.isArray(mrmData.requirements_delta)) {
+      const order = new Map(mrmData.requirements_delta.map((r, i) => [r.id, i]));
+      reqIds.sort((a, b) => (order.has(a) ? order.get(a) : 999) - (order.has(b) ? order.get(b) : 999));
+    }
+
+    return {
+      aiActTier,
+      aiActLevel,
+      aiActRole,
+      art25Flip,
+      doraLevel,
+      mrmTier,
+      quadrant,
+      deadlines: { liveToday, dueDec2027 },
+      warnings,
+      triggeredReqIds: reqIds,
+      triggeredBridgeIds: bridgeIds,
+      triggeredKriIds: kriIds,
+      triggeredTestTypes,
+      ruleTrace
+    };
+  }
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+      GATES,
+      PRESETS,
+      INTERVIEW_SYSTEM_PROMPT,
+      extractSignals,
+      getRelevantGates,
+      buildPlainEnglishQuestions,
+      buildSubscriptionPrompt,
+      parseLlmJson,
+      evaluateUseCase
+    };
+  }
+
+  if (typeof document === 'undefined') return;
+
+  // =========================================================================
+  // Unified Conversational UI Controller
+  // =========================================================================
+  const DEFAULT_MODELS = { gemini_api: 'gemini-2.5-flash', openai_api: 'gpt-4o-mini' };
+  const BACKEND_LABELS = {
+    agy_cli: 'Gemini / Antigravity (agy CLI)',
+    claude_cli: 'Claude Subscription (CLI)',
+    gemini_api: 'Google Gemini API Key',
+    openai_api: 'OpenAI API Key',
+    offline: 'Offline Guided (no server)'
+  };
+
+  const state = {
+    data: null,
+    proxyConfig: { available: false, defaultBackend: null, backends: { agy_cli: false, claude_cli: false, gemini_api: false, openai_api: false } },
+    selectedBackend: 'offline', // agy_cli | claude_cli | gemini_api | openai_api | offline
+    apiModel: DEFAULT_MODELS.gemini_api,
+    apiKey: '',
+    connOpen: false,
+
+    draftInput: '',
+    replyInput: '',
+    messages: [], // [{ role: 'user' | 'assistant', text: string, questions?: [] }]
+    llmHistory: [], // [{ role: 'user' | 'assistant', content: string }]
+    loading: false,
+    error: '',
+
+    // Fallback offline guided state (only when no live backend is available)
+    fallbackQuestions: [],
+    fallbackSelections: {},
+
+    projectSummary: '',
+    extracted: {},
+    answers: {},
+    gatesExpanded: false,
+    showReport: false,
+    checklistFilter: 'ALL',
+    checkedReqs: {}
+  };
+
+  function esc(val) {
+    if (val === null || val === undefined) return '';
+    return String(val).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function tagBadge(tag) {
+    const map = { REUSED: 'badge-reused', EXTENDED: 'badge-extended', 'NET-NEW': 'badge-netnew', BRIDGE: 'badge-bridge' };
+    return `<span class="badge ${map[tag] || 'badge-reused'}">${esc(tag)}</span>`;
+  }
+
+  function layerBadge(layer) {
+    if (layer === 'eu_ai_act') return '<span class="badge badge-ai">EU AI Act</span>';
+    if (layer === 'dora') return '<span class="badge badge-dora">DORA</span>';
+    if (layer && layer.startsWith('bridge_')) return '<span class="badge badge-bridge">Bridge</span>';
+    return `<span class="badge badge-reused">${esc(layer)}</span>`;
+  }
+
+  function getReqById(id) {
+    return state.data.requirements_delta.find((r) => r.id === id) || null;
+  }
+
+  function getBridgeById(id) {
+    return state.data.convergence_bridges.find((b) => b.id === id) || null;
+  }
+
+  function initEmptyAnswers() {
+    state.answers = {};
+    GATES.forEach((g) => { state.answers[g.id] = g.type === 'multi' ? [] : null; });
+  }
+
+  function isLiveBackend() {
+    if (state.selectedBackend === 'agy_cli' || state.selectedBackend === 'claude_cli') {
+      return state.proxyConfig.available && Boolean(state.proxyConfig.backends[state.selectedBackend]);
+    }
+    if (state.selectedBackend === 'gemini_api' || state.selectedBackend === 'openai_api') {
+      return Boolean(state.apiKey.trim()) || (state.proxyConfig.available && Boolean(state.proxyConfig.backends[state.selectedBackend]));
+    }
+    return false;
+  }
+
+  function resetAll() {
+    state.draftInput = '';
+    state.replyInput = '';
+    state.messages = [];
+    state.llmHistory = [];
+    state.loading = false;
+    state.error = '';
+    state.fallbackQuestions = [];
+    state.fallbackSelections = {};
+    state.projectSummary = '';
+    state.extracted = {};
+    initEmptyAnswers();
+    state.gatesExpanded = false;
+    state.showReport = false;
+    state.checkedReqs = {};
+  }
+
+  function applyLlmPayload(payload) {
+    if (payload.status === 'need_clarification') {
+      state.projectSummary = payload.understood_summary || '';
+      state.messages.push({
+        role: 'assistant',
+        text: payload.understood_summary || 'A few quick questions so I can classify this accurately:',
+        questions: payload.questions || []
+      });
+      state.llmHistory.push({
+        role: 'assistant',
+        content: JSON.stringify(payload)
+      });
+      state.showReport = false;
+    } else if (payload.status === 'ready') {
+      state.projectSummary = payload.project_summary || 'Project clarified and mapped across all 9 gates.';
+      state.extracted = {};
+      GATES.forEach((g) => {
+        const val = payload.gates[g.id];
+        state.answers[g.id] = g.type === 'multi' ? (Array.isArray(val) ? val.slice() : []) : val;
+        const rationale = payload.rationales && payload.rationales[g.id] ? [String(payload.rationales[g.id])] : [];
+        state.extracted[g.id] = { value: state.answers[g.id], inferred: true, evidence: rationale };
+      });
+      state.messages.push({
+        role: 'assistant',
+        text: `${state.projectSummary} I have mapped all 9 compliance gates below — your deterministic verdict is ready.`
+      });
+      state.llmHistory.push({ role: 'assistant', content: JSON.stringify(payload) });
+      state.showReport = true;
+      state.gatesExpanded = false;
+    }
+  }
+
+  async function sendToLlm(userText) {
+    state.error = '';
+    state.loading = true;
+    state.messages.push({ role: 'user', text: userText });
+    state.llmHistory.push({ role: 'user', content: userText });
+    state.replyInput = '';
+    render();
+
+    try {
+      let contentText = '';
+      if (state.proxyConfig.available && (state.selectedBackend === 'agy_cli' || state.selectedBackend === 'claude_cli' || state.proxyConfig.backends[state.selectedBackend] || state.apiKey.trim())) {
+        const res = await fetch('/api/interview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            backend: state.selectedBackend,
+            model: state.apiModel,
+            apiKey: state.apiKey || undefined,
+            systemPrompt: INTERVIEW_SYSTEM_PROMPT,
+            messages: state.llmHistory
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || `Server HTTP ${res.status}`);
+        contentText = data.content;
+      } else if (state.selectedBackend === 'gemini_api') {
+        const model = encodeURIComponent(state.apiModel || DEFAULT_MODELS.gemini_api);
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(state.apiKey.trim())}`;
+        const contents = state.llmHistory.map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }]
+        }));
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: INTERVIEW_SYSTEM_PROMPT }] },
+            contents,
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error((data.error && data.error.message) || `Gemini HTTP ${res.status}`);
+        contentText = (((data.candidates || [])[0] || {}).content?.parts || []).map((p) => p.text || '').join('');
+      } else if (state.selectedBackend === 'openai_api') {
+        const res = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.apiKey.trim()}` },
+          body: JSON.stringify({
+            model: state.apiModel || DEFAULT_MODELS.openai_api,
+            messages: [{ role: 'system', content: INTERVIEW_SYSTEM_PROMPT }, ...state.llmHistory],
+            response_format: { type: 'json_object' },
+            temperature: 0.1
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error((data.error && data.error.message) || `OpenAI HTTP ${res.status}`);
+        contentText = (((data.choices || [])[0] || {}).message || {}).content || '';
+      } else {
+        throw new Error('No live LLM backend configured. Start server.py for Claude/Gemini CLI or enter an API key in Connection settings.');
+      }
+
+      const parsed = parseLlmJson(contentText);
+      if (!parsed.ok) throw new Error(parsed.error);
+      applyLlmPayload(parsed.payload);
+    } catch (err) {
+      state.error = err.message;
+    } finally {
+      state.loading = false;
+      render();
+      const target = document.getElementById(state.showReport ? 'step-3-report' : 'chat-end');
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }
+
+  function runOfflineFallback(text) {
+    state.extracted = extractSignals(text);
+    GATES.forEach((g) => {
+      const ext = state.extracted[g.id];
+      state.answers[g.id] = g.type === 'multi'
+        ? (ext && Array.isArray(ext.value) ? ext.value.slice() : [])
+        : (ext ? ext.value : null);
+    });
+    state.messages.push({ role: 'user', text });
+    const missing = getRelevantGates(state.answers).filter((gid) => {
+      const g = GATES.find((x) => x.id === gid);
+      return g && g.type !== 'multi' && !state.answers[gid];
+    });
+    const isDev = isDataVettingOrCodingContext(text);
+    if (!isDev && (missing.length === 0 || state.answers.gate_2_prohibited === 'yes' || state.answers.gate_1_scope === 'fixed_rules')) {
+      state.projectSummary = 'All key intake signals were detected directly from your description.';
+      state.messages.push({ role: 'assistant', text: state.projectSummary });
+      state.showReport = true;
+      state.gatesExpanded = false;
+      state.fallbackQuestions = [];
+    } else {
+      state.fallbackQuestions = buildPlainEnglishQuestions(state.answers, text);
+      state.messages.push({
+        role: 'assistant',
+        text: isDev
+          ? 'Got it — this looks like an internal data-vetting / AI-assisted engineering workflow. Let’s confirm two quick details (offline mode):'
+          : 'Thanks — I need a couple of quick details before running the compliance check (offline mode):'
+      });
+    }
+    render();
+  }
+
+  function handlePreset(preset) {
+    resetAll();
+    state.draftInput = preset.text;
+    if (isLiveBackend()) {
+      state.draftInput = '';
+      state.extracted = extractSignals(preset.text);
+      GATES.forEach((g) => {
+        const ext = state.extracted[g.id];
+        state.answers[g.id] = g.type === 'multi' ? (ext ? ext.value.slice() : []) : (ext ? ext.value : null);
+      });
+      state.projectSummary = `Loaded preset: ${preset.shortLabel}.`;
+      state.messages.push({ role: 'user', text: preset.text });
+      state.messages.push({ role: 'assistant', text: `Loaded complete preset **${preset.shortLabel}** and mapped all 9 gates deterministically. You can also reply in the chat or inspect/override the 9 gates below.` });
+      state.showReport = true;
+      render();
+      const rep = document.getElementById('step-3-report');
+      if (rep) rep.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      runOfflineFallback(preset.text);
+    }
+  }
+
+  function openDrawer(eyebrow, title, bodyHtml) {
+    document.getElementById('drawer-eyebrow').textContent = eyebrow;
+    document.getElementById('drawer-title').textContent = title;
+    document.getElementById('drawer-body').innerHTML = bodyHtml;
+    document.getElementById('drawer-backdrop').classList.remove('hidden');
+    document.getElementById('inspector-drawer').classList.remove('hidden');
+  }
+
+  function closeDrawer() {
+    document.getElementById('drawer-backdrop').classList.add('hidden');
+    document.getElementById('inspector-drawer').classList.add('hidden');
+  }
+
+  function openReqDrawer(reqId) {
+    const r = getReqById(reqId);
+    if (!r) return;
+    const br = r.bridge_id ? getBridgeById(r.bridge_id) : null;
+    const html = `
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${layerBadge(r.layer)} ${tagBadge(r.diff_tag)}
+        <span class="badge ${r.type === 'Law' ? 'badge-law' : 'badge-design'}">${esc(r.type)}</span>
+        ${r.bridge_id ? `<span class="badge badge-bridge">${esc(r.bridge_id)}</span>` : ''}
+      </div>
+      <div class="layer-block ${r.layer === 'dora' ? 'layer-block-l2' : 'layer-block-l1'}">
+        <div class="layer-block-title"><span>Requirement Statement</span></div>
+        <p style="font-size:13px;">${esc(r.requirement)}</p>
+      </div>
+      <div class="profile-grid" style="grid-template-columns:1fr 1fr;margin-bottom:0;">
+        <div class="profile-box"><div class="profile-box-label">Source</div><div class="profile-box-val mono" style="font-size:12px;">${esc(r.source)}</div></div>
+        <div class="profile-box"><div class="profile-box-label">Target v1.0 Section</div><div class="profile-box-val mono" style="font-size:12px;">${esc(r.target_section)}</div></div>
+        <div class="profile-box"><div class="profile-box-label">Models</div><div class="profile-box-val">${esc(r.models)}</div></div>
+        <div class="profile-box"><div class="profile-box-label">Institutions</div><div class="profile-box-val">${esc(r.inst)}</div></div>
+      </div>
+      ${br ? `<div class="bridge-card active" style="cursor:default;"><div class="bridge-id">${esc(br.id)} &middot; ${esc(br.name)}</div><p style="margin-top:6px;">${esc(br.unified_control)}</p></div>` : ''}
+    `;
+    openDrawer(`Requirement · ${r.id}`, `${r.id} (${r.type})`, html);
+  }
+
+  function verdictToneAi(level) {
+    if (level === 'PROHIBITED') return 'verdict-critical';
+    if (level === 'HIGH') return 'verdict-high';
+    if (level === 'LOWER') return 'verdict-amber';
+    return 'verdict-neutral';
+  }
+
+  function verdictToneDora(level) {
+    if (level === 'HIGH') return 'verdict-amber';
+    if (level === 'MODERATE') return 'verdict-blue';
+    return 'verdict-neutral';
+  }
+
+  function renderConnPopover() {
+    if (!state.connOpen) return '';
+    const b = state.proxyConfig.backends || {};
+    const options = [
+      { id: 'agy_cli', label: 'Gemini / Antigravity (agy CLI)', avail: Boolean(state.proxyConfig.available && b.agy_cli), note: b.agy_cli ? 'Detected on PATH' : 'Start server.py with agy CLI' },
+      { id: 'claude_cli', label: 'Claude Subscription (CLI)', avail: Boolean(state.proxyConfig.available && b.claude_cli), note: b.claude_cli ? 'Detected on PATH' : 'Start server.py with claude CLI' },
+      { id: 'gemini_api', label: 'Google Gemini API Key', avail: true, note: b.gemini_api ? '.env key loaded' : 'Enter key below (sessionStorage)' },
+      { id: 'openai_api', label: 'OpenAI API Key', avail: true, note: b.openai_api ? '.env key loaded' : 'Enter key below (sessionStorage)' },
+      { id: 'offline', label: 'Offline Context-Aware Guided', avail: true, note: 'Zero server / zero key fallback' }
+    ];
+    const showKeyFields = state.selectedBackend === 'gemini_api' || state.selectedBackend === 'openai_api';
+    return `
+      <div class="conn-popover no-print">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong style="font-size:12.5px;">Assistant Backend (No local LLM / Ollama)</strong>
+          <button type="button" class="btn-ghost" id="btn-close-conn" style="padding:2px 6px;">Done</button>
+        </div>
+        <div class="conn-options">
+          ${options.map((o) => `
+            <label class="gate-option ${state.selectedBackend === o.id ? 'selected' : ''}" style="${o.avail ? '' : 'opacity:0.55;'}">
+              <input type="radio" name="backend_choice" data-backend="${esc(o.id)}" value="${esc(o.id)}" ${state.selectedBackend === o.id ? 'checked' : ''} ${o.avail ? '' : 'disabled'} />
+              <div>
+                <div class="gate-opt-label">${esc(o.label)}</div>
+                <div class="gate-opt-hint">${esc(o.note)}</div>
+              </div>
+            </label>
+          `).join('')}
+        </div>
+        ${showKeyFields ? `
+          <div class="api-config-bar" style="margin-top:10px;">
+            <input type="text" id="api-model" class="select-input mono" value="${esc(state.apiModel)}" placeholder="Model ID" style="width:170px;" />
+            <input type="password" id="api-key" class="select-input" value="${esc(state.apiKey)}" placeholder="${b[state.selectedBackend] ? 'Using .env key (optional override)' : 'Paste API key (sessionStorage only)'}" style="min-width:220px;flex:1;" />
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function renderChatCard() {
+    const live = isLiveBackend();
+    const connClass = live ? 'conn-pill-live' : 'conn-pill-offline';
+    const connLabel = BACKEND_LABELS[state.selectedBackend] || 'Offline Guided';
+
+    const presetsHtml = state.messages.length === 0 ? `
+      <div class="preset-strip" style="margin-bottom:10px;">
+        <span class="controls-label">Presets:</span>
+        ${PRESETS.map((p) => `
+          <button type="button" class="preset-card-btn" data-preset-id="${esc(p.id)}">
+            <span class="preset-label">${esc(p.shortLabel)}</span>
+            <span class="badge ${p.badgeClass}">${esc(p.badge)}</span>
+          </button>
+        `).join('')}
+      </div>
+    ` : '';
+
+    const threadHtml = state.messages.length > 0 ? `
+      <div class="chat-thread">
+        ${state.messages.map((m, idx) => {
+          if (m.role === 'user') {
+            return `<div class="chat-msg chat-msg-user"><div class="chat-role">You</div><div class="chat-bubble">${esc(m.text)}</div></div>`;
+          }
+          const qsHtml = Array.isArray(m.questions) && m.questions.length > 0 ? `
+            <div class="chat-q-list">
+              ${m.questions.map((q, qi) => `
+                <div class="chat-q-item">
+                  <div class="chat-q-text"><strong>${qi + 1}.</strong> ${esc(q.question)}</div>
+                  ${q.why_it_matters ? `<div class="chat-q-why">${esc(q.why_it_matters)}</div>` : ''}
+                  ${Array.isArray(q.quick_options) && q.quick_options.length ? `
+                    <div class="quick-chip-row">
+                      ${q.quick_options.map((opt) => `<button type="button" class="quick-chip" data-append-reply="${esc(`${qi + 1}) ${opt}`)}">${esc(opt)}</button>`).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              `).join('')}
+            </div>
+          ` : '';
+          return `
+            <div class="chat-msg chat-msg-ai" ${idx === state.messages.length - 1 ? 'id="latest-ai-msg"' : ''}>
+              <div class="chat-role">MRM Intake Advisor</div>
+              <div class="chat-bubble">
+                <div>${esc(m.text)}</div>
+                ${qsHtml}
+              </div>
+            </div>
+          `;
+        }).join('')}
+        ${state.loading ? `
+          <div class="chat-msg chat-msg-ai">
+            <div class="chat-role">MRM Intake Advisor</div>
+            <div class="chat-bubble chat-loading">
+              <span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>
+              <span style="margin-left:6px;color:#475569;font-size:12.5px;">Reviewing your project via ${esc(connLabel)}...</span>
+            </div>
+          </div>
+        ` : ''}
+        <div id="chat-end"></div>
+      </div>
+    ` : '';
+
+    const fallbackHtml = (!state.showReport && state.fallbackQuestions.length > 0) ? `
+      <div class="gates-grid" style="margin-top:12px;">
+        ${state.fallbackQuestions.map((q) => {
+          const picked = state.fallbackSelections[q.id] || '';
+          return `
+            <div class="clarify-card">
+              <div class="clarify-title">${esc(q.title)}</div>
+              <div class="clarify-sub">${esc(q.subtitle)}</div>
+              <div class="gate-options">
+                ${q.options.map((o) => `
+                  <label class="gate-option ${picked === o.id ? 'selected' : ''}">
+                    <input type="radio" name="${esc(q.id)}" data-fallback-q="${esc(q.id)}" value="${esc(o.id)}" ${picked === o.id ? 'checked' : ''} />
+                    <div><div class="gate-opt-label">${esc(o.label)}</div><div class="gate-opt-hint">${esc(o.hint)}</div></div>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+      <div class="assessor-actions" style="margin-top:10px;">
+        <button type="button" class="btn-primary" id="btn-apply-fallback">Map Gates &amp; Show Determination →</button>
+      </div>
+    ` : '';
+
+    const composerActive = state.messages.length === 0 || (live && !state.showReport);
+    const placeholder = state.messages.length === 0
+      ? 'Describe your project in plain English (e.g., "use Claude Code through AWS Bedrock to do data vetting for RRE AIRB model")...'
+      : 'Reply naturally (or click quick-answer pills above)...';
+
+    return `
+      <section class="card-panel assessor-card">
+        <div class="assessor-card-head">
+          <div>
+            <h2>Intake Assistant</h2>
+            <p class="panel-sub" style="margin-bottom:0;">
+              Describe your project — the assistant asks only relevant clarifying questions, maps all 9 gates transparently, and computes a <strong>100% deterministic</strong> verdict.
+            </p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;" class="no-print">
+            <button type="button" class="conn-pill ${connClass}" id="btn-toggle-conn">
+              <span class="conn-dot"></span>${esc(connLabel)} &nbsp;&#9881;
+            </button>
+            ${state.messages.length > 0 ? '<button type="button" class="btn-secondary" id="btn-reset">New Assessment</button>' : ''}
+          </div>
+        </div>
+
+        ${renderConnPopover()}
+        ${presetsHtml}
+        ${threadHtml}
+        ${fallbackHtml}
+
+        ${(composerActive || (live && state.showReport)) ? `
+          <div class="reply-composer no-print">
+            <textarea id="chat-input" class="assessor-textarea" rows="${state.messages.length === 0 ? 3 : 2}" placeholder="${esc(placeholder)}" ${state.loading ? 'disabled' : ''}>${esc(state.messages.length === 0 ? state.draftInput : state.replyInput)}</textarea>
+            <div class="assessor-actions" style="margin-top:8px;">
+              <button type="button" class="btn-primary" id="btn-send" ${state.loading ? 'disabled' : ''}>
+                ${state.loading ? 'Sending...' : 'Send →'}
+              </button>
+              <span class="engine-note">${live ? 'Ctrl+Enter to send · Deterministic legal verdict' : 'Start server.py for direct Antigravity (agy) / Claude subscription chat'}</span>
+            </div>
+          </div>
+        ` : ''}
+
+        ${state.error ? `<div class="warn-box warn-critical" style="margin-top:12px;"><div class="warn-title">Assistant Error</div><div class="warn-detail">${esc(state.error)}</div></div>` : ''}
+      </section>
+    `;
+  }
+
+  function renderCollapsedGates() {
+    const rel = getRelevantGates(state.answers);
+    const chips = rel.map((gid) => {
+      const g = GATES.find((x) => x.id === gid);
+      if (!g || g.type === 'multi') return '';
+      const val = state.answers[gid];
+      const opt = g.options.find((o) => o.value === val);
+      return `<span class="signal-chip signal-ok">G${g.number}: ${esc(opt ? opt.label : (val || 'Unset'))}</span>`;
+    }).join('');
+
+    const expandedHtml = state.gatesExpanded ? `
+      <div class="gates-grid" style="margin-top:12px;">
+        ${rel.map((gid) => {
+          const g = GATES.find((x) => x.id === gid);
+          const ext = state.extracted[gid];
+          const optsHtml = g.options.map((opt) => {
+            if (g.type === 'multi') {
+              const checked = Array.isArray(state.answers[gid]) && state.answers[gid].includes(opt.value);
+              return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="checkbox" data-gate-multi="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div></div></label>`;
+            }
+            const checked = state.answers[gid] === opt.value;
+            return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="radio" name="${esc(g.id)}" data-gate-single="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div></div></label>`;
+          }).join('');
+          const ev = ext && ext.evidence && ext.evidence.length ? `<div class="gate-evidence">${esc(ext.evidence.join(' · '))}</div>` : '';
+          return `
+            <div class="gate-card">
+              <div class="gate-head"><div><span class="gate-num">Gate ${g.number}</span><span class="gate-title">${esc(g.title)}</span></div></div>
+              <div class="gate-cite mono">${esc(g.citation)}</div>
+              ${ev}
+              <div class="gate-options">${optsHtml}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    ` : '';
+
+    return `
+      <div class="gate-summary-bar">
+        <div class="gate-summary-head">
+          <div>
+            <strong>9-Gate Legal Mapping Complete</strong>
+            ${state.projectSummary ? `<span style="color:#475569;margin-left:8px;font-size:12.5px;">${esc(state.projectSummary)}</span>` : ''}
+          </div>
+          <button type="button" class="btn-secondary no-print" id="btn-toggle-gates-panel">
+            ${state.gatesExpanded ? 'Hide 9 Gates' : 'Inspect / Override 9 Gates'}
+          </button>
+        </div>
+        <div class="signal-strip" style="margin:8px 0 0;">${chips}</div>
+        ${expandedHtml}
+      </div>
+    `;
+  }
+
+  function renderReport() {
+    if (!state.showReport) return '';
+    const v = evaluateUseCase(state.answers, state.data);
+    const allReqs = v.triggeredReqIds.map(getReqById).filter(Boolean);
+    const filteredReqs = allReqs.filter((r) => {
+      if (state.checklistFilter === 'AI') return r.layer === 'eu_ai_act';
+      if (state.checklistFilter === 'DORA') return r.layer === 'dora';
+      if (state.checklistFilter === 'BRIDGES') return Boolean(r.bridge_id);
+      return true;
+    });
+    const checkedCount = allReqs.filter((r) => state.checkedReqs[r.id]).length;
+    const pct = allReqs.length ? Math.round((checkedCount / allReqs.length) * 100) : 0;
+
+    const warningsHtml = v.warnings.map((w) => `
+      <div class="warn-box warn-${w.severity}">
+        <div class="warn-title">${esc(w.title)} <span class="mono warn-cite">${esc(w.citation)}</span></div>
+        <div class="warn-detail">${esc(w.detail)}</div>
+      </div>
+    `).join('');
+
+    const youBadge = '<span class="you-badge">★ YOUR USE CASE</span>';
+    const qMark = (q) => v.quadrant === q ? youBadge : '';
+
+    const reqRows = filteredReqs.map((r) => {
+      const done = Boolean(state.checkedReqs[r.id]);
+      return `
+        <div class="check-item ${done ? 'is-done' : ''}">
+          <label class="check-label">
+            <input type="checkbox" data-check-req="${esc(r.id)}" ${done ? 'checked' : ''} />
+            <span class="check-req-body">
+              <span class="check-req-top">
+                <button type="button" class="req-pill-btn ${r.layer === 'dora' ? 'req-dora' : 'req-ai'}" data-open-req="${esc(r.id)}">${esc(r.id)}</button>
+                ${layerBadge(r.layer)} ${tagBadge(r.diff_tag)}
+                ${r.bridge_id ? `<span class="badge badge-bridge">${esc(r.bridge_id)}</span>` : ''}
+                <span class="mono" style="font-size:11px;color:#64748B;">${esc(r.source)} &middot; v1.0: ${esc(r.target_section)}</span>
+              </span>
+              <span class="check-req-text">${esc(r.requirement)}</span>
+            </span>
+          </label>
+        </div>
+      `;
+    }).join('');
+
+    const bridgesHtml = v.triggeredBridgeIds.length
+      ? v.triggeredBridgeIds.map(getBridgeById).filter(Boolean).map((br) => `
+          <div class="bridge-card active" style="cursor:default;">
+            <div class="bridge-id">${esc(br.id)} &middot; Shared Control</div>
+            <h3>${esc(br.name)}</h3>
+            <div class="bridge-hooks"><span class="hook-ai">${esc(br.ai_act_articles.join(', '))}</span><span>&harr;</span><span class="hook-dora">${esc(br.dora_articles.join(', '))}</span></div>
+            <p>${esc(br.unified_control)}</p>
+          </div>
+        `).join('')
+      : '<p style="color:#64748B;font-size:13px;margin:0;">No Convergence Bridges triggered for this use case.</p>';
+
+    const krisHtml = v.triggeredKriIds.length
+      ? state.data.new_kris.filter((k) => v.triggeredKriIds.includes(k.id)).map((k) => `
+          <tr>
+            <td class="mono"><strong>${esc(k.id)}</strong></td>
+            <td>${esc(k.indicator)}</td>
+            <td><span class="rag-pill rag-green">${esc(k.green)}</span></td>
+            <td><span class="rag-pill rag-amber">${esc(k.amber)}</span></td>
+            <td><span class="rag-pill rag-red">${esc(k.red)}</span></td>
+          </tr>
+        `).join('')
+      : '<tr><td colspan="5" style="color:#64748B;">No new v2.0 KRIs triggered.</td></tr>';
+
+    const testsSource = state.data.new_validation_tests.filter((t) => {
+      if (v.triggeredTestTypes === 'none') return false;
+      if (v.triggeredTestTypes === 'both') return true;
+      if (v.triggeredTestTypes === 'genai') return t.model.includes('GenAI');
+      return t.model.includes('ML');
+    });
+    const testsHtml = testsSource.length
+      ? testsSource.map((t) => `
+          <tr>
+            <td><strong>${esc(t.model)}</strong></td>
+            <td>${esc(t.property)}</td>
+            <td>${esc(t.metric)}</td>
+            <td><span class="rag-pill rag-green">${esc(t.green)}</span></td>
+            <td><span class="rag-pill rag-amber">${esc(t.amber)}</span></td>
+            <td><span class="rag-pill rag-red">${esc(t.red)}</span></td>
+          </tr>
+        `).join('')
+      : '<tr><td colspan="6" style="color:#64748B;">No AI/ML or GenAI Appendix E.2 tests triggered.</td></tr>';
+
+    return `
+      <section class="card-panel assessor-card report-section" id="step-3-report">
+        <div class="assessor-card-head">
+          <div>
+            <div class="drawer-eyebrow">Stage 1 Intake &amp; Compliance Determination</div>
+            <h2 style="margin-top:2px;">Assessment Verdict</h2>
+          </div>
+          <div class="no-print"><button type="button" class="btn-primary" id="btn-print">Print / Save as PDF</button></div>
+        </div>
+
+        ${renderCollapsedGates()}
+
+        <div class="verdict-grid" style="margin-top:16px;">
+          <div class="verdict-card ${verdictToneAi(v.aiActLevel)}"><div class="verdict-label">EU AI Act Risk Tier</div><div class="verdict-value">${esc(v.aiActTier)}</div></div>
+          <div class="verdict-card ${v.art25Flip ? 'verdict-critical' : 'verdict-neutral'}"><div class="verdict-label">Value-Chain Role</div><div class="verdict-value">${esc(v.aiActRole)}</div></div>
+          <div class="verdict-card ${verdictToneDora(v.doraLevel)}"><div class="verdict-label">DORA Exposure Level</div><div class="verdict-value">${esc(v.doraLevel)}</div></div>
+          <div class="verdict-card ${v.mrmTier === 'BLOCKED' ? 'verdict-critical' : v.mrmTier === 'Tier 1' ? 'verdict-high' : 'verdict-blue'}"><div class="verdict-label">Recommended MRM Tier</div><div class="verdict-value">${esc(v.mrmTier)}</div></div>
+        </div>
+
+        ${warningsHtml ? `<div class="warn-stack">${warningsHtml}</div>` : ''}
+
+        <div class="two-col" style="margin-bottom:18px;">
+          <div class="list-box" style="border-left:3px solid #16A34A;background:#F0FDF4;">
+            <h4 style="color:#166534;">Live Today (No Grace Period)</h4>
+            <ul>${v.deadlines.liveToday.length ? v.deadlines.liveToday.map((d) => `<li>${esc(d)}</li>`).join('') : '<li>None triggered.</li>'}</ul>
+          </div>
+          <div class="list-box" style="border-left:3px solid #2563EB;background:#EFF6FF;">
+            <h4 style="color:#1D4ED8;">Build Runway (Due 2 December 2027)</h4>
+            <ul>${v.deadlines.dueDec2027.length ? v.deadlines.dueDec2027.map((d) => `<li>${esc(d)}</li>`).join('') : '<li>No Annex III High-Risk Dec 2027 items triggered.</li>'}</ul>
+          </div>
+        </div>
+
+        <h3 style="margin:16px 0 8px;">Where Your Use Case Lands: 2&times;2 Risk Asymmetry Matrix</h3>
+        ${v.quadrant === 'BLOCKED'
+          ? `<div class="warn-box warn-critical" style="margin-bottom:16px;"><div class="warn-title">Blocked outside matrix — Article 5 Prohibited AI</div><div class="warn-detail">This use case cannot proceed under the EU AI Act.</div></div>`
+          : `
+            <div class="matrix-2x2" style="margin-bottom:18px;">
+              <div class="axis-head">EU AI Act &darr;<br/>DORA &rarr;</div>
+              <div class="axis-head axis-head-dora">Moderate / Low DORA<span>(mostly internal stack)</span></div>
+              <div class="axis-head axis-head-dora">High DORA<span>(external LLM API / SaaS / CTPP)</span></div>
+              <div class="axis-head axis-head-ai">High AI Act<span>(Annex III 5(b))</span></div>
+              <div class="quad-card ${v.quadrant === 'G.6' ? 'quad-you' : ''}" style="cursor:default;"><div class="quad-id"><span>G.6 Benchmark</span>${qMark('G.6')}</div><div class="quad-title">In-House Retail Mortgage ML Score</div><div class="quad-desc">High AI Act (Dec 2027) · Moderate DORA</div></div>
+              <div class="quad-card ${v.quadrant === 'G.8' ? 'quad-you' : ''}" style="cursor:default;"><div class="quad-id"><span>G.8 Benchmark</span>${qMark('G.8')}</div><div class="quad-title">Vendor SaaS Credit AI Platform</div><div class="quad-desc">High AI Act · High DORA (Dual Peak)</div></div>
+              <div class="axis-head axis-head-ai">Lower / Out<span>(Minimal / Limited / &sect;2.3.3)</span></div>
+              <div class="quad-card ${v.quadrant === 'OOS' ? 'quad-you' : 'quad-oos'}" style="cursor:default;"><div class="quad-id"><span>Lower / Out of Scope</span>${qMark('OOS')}</div><div class="quad-title">Non-Credit / Internal / Fixed-Rule Tools</div><div class="quad-desc">Lower AI Act · Low/Moderate DORA</div></div>
+              <div class="quad-card ${v.quadrant === 'G.7' ? 'quad-you' : ''}" style="cursor:default;"><div class="quad-id"><span>G.7 Benchmark</span>${qMark('G.7')}</div><div class="quad-title">Internal Regulatory RAG Copilot</div><div class="quad-desc">Lower AI Act · High DORA (Live Today)</div></div>
+            </div>
+          `}
+
+        <div class="checklist-header">
+          <div>
+            <h3 style="margin:0;">Interactive Compliance Checklist (${allReqs.length} Triggered Requirements)</h3>
+            <p class="panel-sub" style="margin:2px 0 0;">Check off items as you verify readiness. Click any ID pill to inspect legal source &amp; v1.0 clause.</p>
+          </div>
+          <div class="progress-wrap">
+            <span class="mono" style="font-size:12px;font-weight:700;">${checkedCount} / ${allReqs.length} (${pct}%)</span>
+            <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+          </div>
+        </div>
+
+        <div class="filter-bar no-print" style="margin-bottom:12px;">
+          ${[
+            { k: 'ALL', l: `All (${allReqs.length})` },
+            { k: 'AI', l: `EU AI Act (${allReqs.filter((r) => r.layer === 'eu_ai_act').length})` },
+            { k: 'DORA', l: `DORA (${allReqs.filter((r) => r.layer === 'dora').length})` },
+            { k: 'BRIDGES', l: `Bridges (${allReqs.filter((r) => r.bridge_id).length})` }
+          ].map((f) => `<button type="button" class="filter-btn ${state.checklistFilter === f.k ? 'active' : ''}" data-check-filter="${f.k}">${esc(f.l)}</button>`).join('')}
+        </div>
+
+        <div class="checklist-list" style="margin-bottom:20px;">${reqRows || '<p style="color:#64748B;font-size:13px;">No requirements match this filter.</p>'}</div>
+
+        <h3 style="margin:18px 0 10px;">Triggered Convergence Bridges</h3>
+        <div class="bridges-grid" style="margin-bottom:20px;">${bridgesHtml}</div>
+
+        <div class="stacked-tables" style="margin-bottom:18px;">
+          <div>
+            <h3 style="margin:0 0 8px;">Triggered New KRIs (Appendix C)</h3>
+            <div class="data-table-wrap"><table class="data-table"><thead><tr><th>ID</th><th>Indicator</th><th>Green</th><th>Amber</th><th>Red</th></tr></thead><tbody>${krisHtml}</tbody></table></div>
+          </div>
+          <div>
+            <h3 style="margin:0 0 8px;">Triggered Validation Tests (Appendix E.2)</h3>
+            <div class="data-table-wrap"><table class="data-table"><thead><tr><th>Model</th><th>Property</th><th>Metric</th><th>Green</th><th>Amber</th><th>Red</th></tr></thead><tbody>${testsHtml}</tbody></table></div>
+          </div>
+        </div>
+
+        <details class="trace-box">
+          <summary>Audit Trail: Deterministic Rule Trace (${v.ruleTrace.length} steps)</summary>
+          <ol>${v.ruleTrace.map((line) => `<li>${esc(line)}</li>`).join('')}</ol>
+        </details>
+      </section>
+    `;
+  }
+
+  function render() {
+    const rootEl = document.getElementById('assessor-view');
+    rootEl.innerHTML = renderChatCard() + renderReport();
+    bindEvents(rootEl);
+  }
+
+  function submitChatInput() {
+    const inputEl = document.getElementById('chat-input');
+    const txt = (inputEl ? inputEl.value : '').trim();
+    if (!txt || state.loading) return;
+    if (isLiveBackend()) {
+      sendToLlm(txt);
+    } else if (state.messages.length === 0) {
+      state.draftInput = txt;
+      runOfflineFallback(txt);
+    }
+  }
+
+  function bindEvents(rootEl) {
+    const toggleConn = rootEl.querySelector('#btn-toggle-conn');
+    if (toggleConn) toggleConn.addEventListener('click', () => { state.connOpen = !state.connOpen; render(); });
+
+    const closeConn = rootEl.querySelector('#btn-close-conn');
+    if (closeConn) closeConn.addEventListener('click', () => { state.connOpen = false; render(); });
+
+    rootEl.querySelectorAll('[data-backend]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        state.selectedBackend = inp.value;
+        if (inp.value === 'gemini_api') state.apiModel = DEFAULT_MODELS.gemini_api;
+        if (inp.value === 'openai_api') state.apiModel = DEFAULT_MODELS.openai_api;
+        state.error = '';
+        render();
+      });
+    });
+
+    const apiModel = rootEl.querySelector('#api-model');
+    if (apiModel) apiModel.addEventListener('input', (e) => { state.apiModel = e.target.value; });
+
+    const apiKey = rootEl.querySelector('#api-key');
+    if (apiKey) {
+      apiKey.addEventListener('input', (e) => {
+        state.apiKey = e.target.value;
+        try { sessionStorage.setItem('mrm_assessor_api_key', state.apiKey); } catch (_err) {}
+      });
+    }
+
+    rootEl.querySelectorAll('[data-preset-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = PRESETS.find((x) => x.id === btn.getAttribute('data-preset-id'));
+        if (p) handlePreset(p);
+      });
+    });
+
+    const resetBtn = rootEl.querySelector('#btn-reset');
+    if (resetBtn) resetBtn.addEventListener('click', () => { resetAll(); render(); });
+
+    const chatInput = rootEl.querySelector('#chat-input');
+    if (chatInput) {
+      chatInput.addEventListener('input', (e) => {
+        if (state.messages.length === 0) state.draftInput = e.target.value;
+        else state.replyInput = e.target.value;
+      });
+      chatInput.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          submitChatInput();
+        }
+      });
+    }
+
+    const sendBtn = rootEl.querySelector('#btn-send');
+    if (sendBtn) sendBtn.addEventListener('click', submitChatInput);
+
+    rootEl.querySelectorAll('[data-append-reply]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const piece = chip.getAttribute('data-append-reply');
+        const cur = (state.replyInput || '').trim();
+        state.replyInput = cur ? `${cur}; ${piece}` : piece;
+        render();
+        const ci = document.getElementById('chat-input');
+        if (ci) ci.focus();
+      });
+    });
+
+    rootEl.querySelectorAll('[data-fallback-q]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        state.fallbackSelections[inp.getAttribute('data-fallback-q')] = inp.value;
+        render();
+      });
+    });
+
+    const applyFbBtn = rootEl.querySelector('#btn-apply-fallback');
+    if (applyFbBtn) {
+      applyFbBtn.addEventListener('click', () => {
+        state.fallbackQuestions.forEach((q) => {
+          const picked = q.options.find((o) => o.id === state.fallbackSelections[q.id]);
+          if (!picked) return;
+          Object.entries(picked.maps).forEach(([k, val]) => {
+            if (k === 'addFlags') {
+              const cur = Array.isArray(state.answers.gate_9_data_dynamic) ? state.answers.gate_9_data_dynamic.slice() : [];
+              val.forEach((f) => { if (!cur.includes(f)) cur.push(f); });
+              state.answers.gate_9_data_dynamic = cur;
+            } else if (k === 'gate_9_clear_pii') {
+              state.answers.gate_9_data_dynamic = (state.answers.gate_9_data_dynamic || []).filter((f) => f !== 'confidential_external_api');
+            } else {
+              state.answers[k] = val;
+              state.extracted[k] = { value: val, inferred: false, evidence: [`Confirmed: "${picked.label}"`] };
+            }
+          });
+        });
+        state.fallbackQuestions = [];
+        state.projectSummary = 'Clarified offline and mapped across all 9 gates.';
+        state.showReport = true;
+        state.gatesExpanded = false;
+        render();
+        const el = document.getElementById('step-3-report');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+
+    const toggleGatesBtn = rootEl.querySelector('#btn-toggle-gates-panel');
+    if (toggleGatesBtn) {
+      toggleGatesBtn.addEventListener('click', () => { state.gatesExpanded = !state.gatesExpanded; render(); });
+    }
+
+    rootEl.querySelectorAll('[data-gate-single]').forEach((inp) => {
+      inp.addEventListener('change', () => { state.answers[inp.getAttribute('data-gate-single')] = inp.value; render(); });
+    });
+
+    rootEl.querySelectorAll('[data-gate-multi]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const gid = inp.getAttribute('data-gate-multi');
+        const arr = Array.isArray(state.answers[gid]) ? state.answers[gid].slice() : [];
+        if (inp.checked && !arr.includes(inp.value)) arr.push(inp.value);
+        if (!inp.checked) {
+          const idx = arr.indexOf(inp.value);
+          if (idx >= 0) arr.splice(idx, 1);
+        }
+        state.answers[gid] = arr;
+        render();
+      });
+    });
+
+    rootEl.querySelectorAll('[data-check-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => { state.checklistFilter = btn.getAttribute('data-check-filter'); render(); });
+    });
+
+    rootEl.querySelectorAll('[data-check-req]').forEach((chk) => {
+      chk.addEventListener('change', () => { state.checkedReqs[chk.getAttribute('data-check-req')] = chk.checked; render(); });
+    });
+
+    rootEl.querySelectorAll('[data-open-req]').forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openReqDrawer(btn.getAttribute('data-open-req')); });
+    });
+
+    const printBtn = rootEl.querySelector('#btn-print');
+    if (printBtn) printBtn.addEventListener('click', () => window.print());
+  }
+
+  async function detectProxy() {
+    if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
+    try {
+      const res = await fetch('/api/config', { cache: 'no-store' });
+      if (!res.ok) return;
+      const cfg = await res.json();
+      if (cfg && cfg.proxyAvailable) {
+        state.proxyConfig = {
+          available: true,
+          defaultBackend: cfg.defaultBackend || null,
+          backends: cfg.backends || { agy_cli: false, claude_cli: false, gemini_api: false, openai_api: false }
+        };
+        if (cfg.defaultBackend) state.selectedBackend = cfg.defaultBackend;
+        else if (state.apiKey.trim()) state.selectedBackend = 'gemini_api';
+      }
+    } catch (_err) {
+      // Static server / offline
+    }
+  }
+
+  async function loadData() {
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+      try {
+        const res = await fetch('data/mrm_v1_to_v2_diff.json', { cache: 'no-store' });
+        if (res.ok) return await res.json();
+      } catch (_err) {}
+    }
+    if (window.MRM_DIFF_DATA) return window.MRM_DIFF_DATA;
+    throw new Error('Could not load data/mrm_v1_to_v2_diff.json or data/mrm_v1_to_v2_diff.js');
+  }
+
+  async function init() {
+    try {
+      try { state.apiKey = sessionStorage.getItem('mrm_assessor_api_key') || ''; } catch (_err) {}
+      state.data = await loadData();
+      initEmptyAnswers();
+      await detectProxy();
+      document.getElementById('drawer-close').addEventListener('click', closeDrawer);
+      document.getElementById('drawer-backdrop').addEventListener('click', closeDrawer);
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+      render();
+    } catch (err) {
+      document.getElementById('assessor-view').innerHTML = `
+        <div class="card-panel" style="border-color:#FCA5A5;background:#FEF2F2;color:#991B1B;">
+          <h3>Failed to load assessor data</h3>
+          <p>${esc(err.message)}</p>
+        </div>
+      `;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})(typeof window !== 'undefined' ? window : globalThis);
