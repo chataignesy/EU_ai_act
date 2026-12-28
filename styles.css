@@ -91,7 +91,7 @@ html, body {
 
 code, .mono {
   font-family: var(--font-mono);
-  font-size: 0.9em;
+  font-size: max(var(--fs-xs), 0.92em);
 }
 
 /* Header */
@@ -677,6 +677,7 @@ code, .mono {
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 999px;
+  white-space: nowrap;
 }
 
 .rag-green { background: var(--green-bg); color: var(--green-text); }
@@ -2186,6 +2187,14 @@ input[type="radio"] {
     break-after: avoid;
     page-break-after: avoid;
   }
+  .stage-check-summary {
+    display: block;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  .stage-check-count {
+    float: right;
+  }
 }
 
 /* ==========================================================================
@@ -2834,6 +2843,7 @@ summary:focus-visible,
     flex: 1;
   }
   .search-input {
+    flex: 1 1 100%;
     min-width: 0;
     max-width: 100%;
     width: 100%;
