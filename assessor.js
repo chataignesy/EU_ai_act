@@ -1292,6 +1292,39 @@
     return String(apiKeys[provider] || '').trim();
   }
 
+  function buildGateProvenance(answers, source) {
+    const a = answers || {};
+    const prov = {};
+    GATES.forEach((g) => {
+      const val = a[g.id];
+      if (g.type === 'multi') {
+        prov[g.id] = source === 'llm' || (Array.isArray(val) && val.length > 0) ? 'inferred' : 'unset';
+      } else {
+        prov[g.id] = isGateUnset(val) ? 'unset' : (source === 'manual' ? 'overridden' : 'inferred');
+      }
+    });
+    return prov;
+  }
+
+  function confirmGateProvenance(answers, provenance) {
+    const a = answers || {};
+    const prev = provenance || {};
+    const next = {};
+    GATES.forEach((g) => {
+      const val = a[g.id];
+      if (g.type !== 'multi' && isGateUnset(val)) {
+        next[g.id] = 'unset';
+      } else if (prev[g.id] === 'overridden') {
+        next[g.id] = 'overridden';
+      } else if (prev[g.id] === 'inferred' || prev[g.id] === 'confirmed') {
+        next[g.id] = 'confirmed';
+      } else {
+        next[g.id] = g.type === 'multi' ? 'confirmed' : 'unset';
+      }
+    });
+    return next;
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       GATES,
@@ -1302,6 +1335,8 @@
       parseMaterialityPercentage,
       getKeyStorageName,
       resolveClientApiKey,
+      buildGateProvenance,
+      confirmGateProvenance,
       extractSignals,
       getRelevantGates,
       buildPlainEnglishQuestions,
@@ -1347,7 +1382,9 @@
     projectSummary: '',
     extracted: {},
     answers: {},
+    gateProvenance: {},
     conflicts: [],
+    awaitingConfirmation: false,
     gatesExpanded: false,
     showReport: false,
     checklistFilter: 'ALL',
@@ -1405,7 +1442,9 @@
     state.fallbackSelections = {};
     state.projectSummary = '';
     state.extracted = {};
+    state.gateProvenance = {};
     state.conflicts = [];
+    state.awaitingConfirmation = false;
     initEmptyAnswers();
     state.gatesExpanded = false;
     state.showReport = false;
@@ -1434,22 +1473,22 @@
         const rationale = payload.rationales && payload.rationales[g.id] ? [String(payload.rationales[g.id])] : [];
         state.extracted[g.id] = { value: state.answers[g.id], inferred: true, evidence: rationale };
       });
+      state.gateProvenance = buildGateProvenance(state.answers, 'llm');
       const missing = Array.isArray(payload.missingGates) ? payload.missingGates : getMissingRelevantGates(state.answers);
       state.llmHistory.push({ role: 'assistant', content: JSON.stringify(payload) });
+      state.awaitingConfirmation = true;
+      state.showReport = false;
+      state.gatesExpanded = true;
       if (missing.length > 0) {
         state.messages.push({
           role: 'assistant',
-          text: `${state.projectSummary} Some required gates are still unset (${missing.join(', ')}). Please complete them below before viewing the final verdict.`
+          text: `${state.projectSummary} Some required gates are still unset (${missing.join(', ')}). Please review and complete the proposed gate answers below before generating the verdict.`
         });
-        state.showReport = true;
-        state.gatesExpanded = true;
       } else {
         state.messages.push({
           role: 'assistant',
-          text: `${state.projectSummary} I have mapped all 9 compliance gates below — your verdict is ready.`
+          text: `${state.projectSummary} I have drafted proposed gate answers with rationales below. Please confirm or override them to generate the verdict.`
         });
-        state.showReport = true;
-        state.gatesExpanded = false;
       }
     }
   }
@@ -1776,7 +1815,7 @@
           <div>
             <h2>Intake Assistant</h2>
             <p class="panel-sub" style="margin-bottom:0;">
-              Describe your project — the assistant asks only relevant clarifying questions, maps all 9 gates transparently, and computes a <strong>100% deterministic</strong> verdict.
+              Describe your project — the assistant asks relevant clarifying questions, proposes gate answers for you to confirm, and applies <strong>deterministic rules</strong> to the answers you confirm.
             </p>
           </div>
           <div style="display:flex;align-items:center;gap:8px;" class="no-print">
@@ -1809,6 +1848,68 @@
     `;
   }
 
+  function provLabel(p) {
+    if (p === 'overridden') return 'overridden';
+    if (p === 'confirmed') return 'confirmed';
+    if (p === 'inferred') return 'inferred';
+    return 'unset';
+  }
+
+  function renderConfirmationCard() {
+    if (!state.awaitingConfirmation) return '';
+    const rel = getRelevantGates(state.answers);
+    const missing = getMissingRelevantGates(state.answers);
+    const conflictsHtml = state.conflicts.length > 0 ? `
+      <div class="warn-box warn-warning" style="margin-bottom:12px;">
+        <div class="warn-title">Follow-up Answer Conflicts — Manual Review Required</div>
+        <div class="warn-detail">${state.conflicts.map((c) => esc(c.reason)).join(' ')}</div>
+      </div>
+    ` : '';
+    const cardsHtml = rel.map((gid) => {
+      const g = GATES.find((x) => x.id === gid);
+      const ext = state.extracted[gid];
+      const prov = provLabel(state.gateProvenance[gid]);
+      const optsHtml = g.options.map((opt) => {
+        if (g.type === 'multi') {
+          const checked = Array.isArray(state.answers[gid]) && state.answers[gid].includes(opt.value);
+          return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="checkbox" data-gate-multi="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div></div></label>`;
+        }
+        const checked = state.answers[gid] === opt.value;
+        return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="radio" name="confirm_${esc(g.id)}" data-gate-single="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div></div></label>`;
+      }).join('');
+      const ev = ext && ext.evidence && ext.evidence.length ? `<div class="gate-evidence">${esc(ext.evidence.join(' · '))}</div>` : '';
+      return `
+        <div class="gate-card">
+          <div class="gate-head">
+            <div><span class="gate-num">Gate ${g.number}</span><span class="gate-title">${esc(g.title)}</span></div>
+            <span class="badge ${prov === 'unset' ? 'badge-dora' : prov === 'overridden' ? 'badge-netnew' : 'badge-ai'}">${esc(prov)}</span>
+          </div>
+          <div class="gate-cite mono">${esc(g.citation)}</div>
+          ${ev}
+          <div class="gate-options">${optsHtml}</div>
+        </div>
+      `;
+    }).join('');
+    return `
+      <section class="card-panel assessor-card" id="step-2-confirm">
+        <div class="assessor-card-head">
+          <div>
+            <div class="drawer-eyebrow">Human Confirmation Step</div>
+            <h2 style="margin-top:2px;">Review Proposed Gate Answers${missing.length ? ` (${missing.length} unanswered)` : ''}</h2>
+            <p class="panel-sub" style="margin-bottom:0;">
+              Deterministic rules run on the gate answers you confirm below. Edit any answer before generating the verdict (edits are recorded as <code>overridden</code>).
+            </p>
+          </div>
+        </div>
+        ${conflictsHtml}
+        <div class="gates-grid" style="margin-top:12px;">${cardsHtml}</div>
+        <div class="assessor-actions" style="margin-top:14px;">
+          <button type="button" class="btn-primary" id="btn-confirm-gates">Confirm Proposed Gate Answers &amp; Generate Verdict →</button>
+        </div>
+      </section>
+    `;
+  }
+
   function renderCollapsedGates(verdict) {
     const rel = getRelevantGates(state.answers);
     const missing = (verdict && Array.isArray(verdict.missingGates)) ? verdict.missingGates : getMissingRelevantGates(state.answers);
@@ -1818,7 +1919,8 @@
       const val = state.answers[gid];
       const opt = g.options.find((o) => o.value === val);
       const isMissing = isGateUnset(val);
-      return `<span class="signal-chip ${isMissing ? 'signal-miss' : 'signal-ok'}">G${g.number}: ${esc(opt ? opt.label : (val || 'Unset'))}</span>`;
+      const prov = provLabel(state.gateProvenance[gid]);
+      return `<span class="signal-chip ${isMissing ? 'signal-miss' : 'signal-ok'}">G${g.number}: ${esc(opt ? opt.label : (val || 'Unset'))} (${esc(prov)})</span>`;
     }).join('');
 
     const showExpanded = state.gatesExpanded || missing.length > 0;
@@ -2044,8 +2146,12 @@
         </div>
 
         <details class="trace-box">
-          <summary>Audit Trail: Deterministic Rule Trace (${v.ruleTrace.length} steps)</summary>
+          <summary>Audit Trail: Rule Trace (${v.ruleTrace.length} steps) &amp; Gate Provenance</summary>
           <ol>${v.ruleTrace.map((line) => `<li>${esc(line)}</li>`).join('')}</ol>
+          <div style="margin-top:8px;font-size:12px;color:#475569;">
+            <strong>Gate Provenance:</strong>
+            ${GATES.map((g) => `<span class="mono" style="margin-right:8px;">G${g.number}=${esc(provLabel(state.gateProvenance[g.id]))}</span>`).join('')}
+          </div>
         </details>
       </section>
     `;
@@ -2053,7 +2159,7 @@
 
   function render() {
     const rootEl = document.getElementById('assessor-view');
-    rootEl.innerHTML = renderChatCard() + renderReport();
+    rootEl.innerHTML = renderChatCard() + renderConfirmationCard() + renderReport();
     bindEvents(rootEl);
   }
 
@@ -2170,14 +2276,34 @@
         });
         state.conflicts = allConflicts;
         state.fallbackQuestions = [];
+        state.gateProvenance = buildGateProvenance(state.answers, 'offline');
         const missing = getMissingRelevantGates(state.answers);
-        state.projectSummary = allConflicts.length > 0
-          ? `Clarified offline with ${allConflicts.length} conflict(s) preserved at higher risk for review.`
-          : missing.length > 0
+        if (allConflicts.length > 0) {
+          state.projectSummary = `Clarified offline with ${allConflicts.length} conflict(s) preserved at higher risk for review.`;
+          state.awaitingConfirmation = true;
+          state.showReport = false;
+          state.gatesExpanded = true;
+        } else {
+          state.projectSummary = missing.length > 0
             ? `Clarified offline with ${missing.length} unanswered gate(s) marked UNDETERMINED.`
             : 'Clarified offline and mapped across all relevant gates.';
+          state.awaitingConfirmation = false;
+          state.showReport = true;
+          state.gatesExpanded = missing.length > 0;
+        }
+        render();
+        const el = document.getElementById(state.awaitingConfirmation ? 'step-2-confirm' : 'step-3-report');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+
+    const confirmGatesBtn = rootEl.querySelector('#btn-confirm-gates');
+    if (confirmGatesBtn) {
+      confirmGatesBtn.addEventListener('click', () => {
+        state.gateProvenance = confirmGateProvenance(state.answers, state.gateProvenance);
+        state.awaitingConfirmation = false;
         state.showReport = true;
-        state.gatesExpanded = missing.length > 0 || allConflicts.length > 0;
+        state.gatesExpanded = getMissingRelevantGates(state.answers).length > 0;
         render();
         const el = document.getElementById('step-3-report');
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2190,7 +2316,12 @@
     }
 
     rootEl.querySelectorAll('[data-gate-single]').forEach((inp) => {
-      inp.addEventListener('change', () => { state.answers[inp.getAttribute('data-gate-single')] = inp.value; render(); });
+      inp.addEventListener('change', () => {
+        const gid = inp.getAttribute('data-gate-single');
+        state.answers[gid] = inp.value;
+        state.gateProvenance[gid] = 'overridden';
+        render();
+      });
     });
 
     rootEl.querySelectorAll('[data-gate-multi]').forEach((inp) => {
@@ -2203,6 +2334,7 @@
           if (idx >= 0) arr.splice(idx, 1);
         }
         state.answers[gid] = arr;
+        state.gateProvenance[gid] = 'overridden';
         render();
       });
     });

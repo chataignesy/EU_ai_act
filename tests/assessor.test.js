@@ -562,3 +562,20 @@ test('D3: Markdown delta register metadata matches JSON single source', () => {
     assert.equal(mr.bridge_id, jr.bridge_id, `${jr.id} bridge_id mismatch`);
   }
 });
+
+test('D2: gate provenance tracks inferred, confirmed, overridden, and unset states', () => {
+  const answers = { ...g6Complete(), gate_4_fraud_derogation: null };
+  const initial = assessor.buildGateProvenance(answers, 'llm');
+  assert.equal(initial.gate_1_scope, 'inferred');
+  assert.equal(initial.gate_4_fraud_derogation, 'unset');
+
+  initial.gate_5_role = 'overridden';
+  const afterConfirm = assessor.confirmGateProvenance(answers, initial);
+  assert.equal(afterConfirm.gate_1_scope, 'confirmed');
+  assert.equal(afterConfirm.gate_5_role, 'overridden');
+  assert.equal(afterConfirm.gate_4_fraud_derogation, 'unset');
+
+  const assessorSrc = fs.readFileSync(path.join(__dirname, '..', 'assessor.js'), 'utf8');
+  assert.doesNotMatch(assessorSrc, /100% deterministic/i);
+  assert.match(assessorSrc, /deterministic rules.*confirm/i);
+});
