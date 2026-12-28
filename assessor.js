@@ -89,7 +89,8 @@
       options: [
         { value: 'pure_fraud', label: 'Solely detects financial fraud', hint: 'Explicitly carved out of Annex III 5(b) — boundary must be documented.' },
         { value: 'profiles_natural_persons', label: 'Profiles natural persons (credit / scoring / risk)', hint: 'Art. 6(3) non-materiality derogation NEVER applies to profiling of natural persons.' },
-        { value: 'non_material_support', label: 'Narrow preparatory / QA / admin task (no profiling)', hint: 'May document an Art. 6(3) derogation under Art. 6(4) if Annex III-listed.' }
+        { value: 'non_material_support', label: 'Narrow preparatory / QA / admin task (no profiling)', hint: 'May document an Art. 6(3) derogation under Art. 6(4) if Annex III-listed.' },
+        { value: 'not_applicable', label: 'Not applicable (neither creditworthiness nor fraud)', hint: 'e.g., internal policy RAG, coding/QA assistant, or general modelling support.' }
       ]
     },
     {
@@ -247,6 +248,8 @@
       record('gate_4_fraud_derogation', 'non_material_support', ['Internal QA / data-vetting support (no natural-person profiling)']);
     } else if (out.gate_3_natural_person_credit.value === 'yes') {
       record('gate_4_fraud_derogation', 'profiles_natural_persons', ['Natural-person credit scoring profiles individuals (no Art. 6(3) exception)']);
+    } else if (out.gate_3_natural_person_credit.value === 'no') {
+      record('gate_4_fraud_derogation', 'not_applicable', ['Neither creditworthiness scoring nor standalone fraud detection']);
     } else {
       record('gate_4_fraud_derogation', null, []);
     }
@@ -337,15 +340,36 @@
     return out;
   }
 
+  function isGateUnset(val) {
+    return val === null || val === undefined || val === '' || val === 'unknown';
+  }
+
   function getRelevantGates(answers) {
-    if (answers.gate_1_scope === 'fixed_rules') return ['gate_1_scope', 'gate_8_dora_hosting'];
-    if (answers.gate_2_prohibited === 'yes') return ['gate_1_scope', 'gate_2_prohibited'];
+    const a = answers || {};
+    if (a.gate_2_prohibited === 'yes' || a.gate_2_prohibited === 'potential') {
+      return ['gate_1_scope', 'gate_2_prohibited', 'gate_8_dora_hosting'];
+    }
+    if (a.gate_1_scope === 'fixed_rules') {
+      return ['gate_1_scope', 'gate_2_prohibited', 'gate_8_dora_hosting'];
+    }
+    if (a.gate_3_natural_person_credit === 'out_of_domain') {
+      return ['gate_1_scope', 'gate_2_prohibited', 'gate_3_natural_person_credit', 'gate_8_dora_hosting'];
+    }
     const list = ['gate_1_scope', 'gate_2_prohibited', 'gate_3_natural_person_credit'];
-    if (answers.gate_3_natural_person_credit === 'yes' || answers.gate_4_fraud_derogation === 'pure_fraud') {
+    if (a.gate_3_natural_person_credit !== 'corporate_only') {
       list.push('gate_4_fraud_derogation');
     }
     list.push('gate_5_role', 'gate_6_interaction_gpai', 'gate_7_autonomy_materiality', 'gate_8_dora_hosting', 'gate_9_data_dynamic');
     return list;
+  }
+
+  function getMissingRelevantGates(answers) {
+    const a = answers || {};
+    return getRelevantGates(a).filter((gid) => {
+      const g = GATES.find((x) => x.id === gid);
+      if (!g || g.type === 'multi') return false;
+      return isGateUnset(a[gid]);
+    });
   }
 
   /**
@@ -395,7 +419,24 @@
           }
         ]
       });
-      return qs;
+      qs.forEach((q) => {
+      if (!q.options.some((o) => o.id === 'dont_know')) {
+        const nullMap = {};
+        q.options.forEach((o) => {
+          Object.keys(o.maps || {}).forEach((k) => {
+            if (k.startsWith('gate_') && k !== 'gate_9_clear_pii') nullMap[k] = null;
+          });
+        });
+        q.options.push({
+          id: 'dont_know',
+          label: "Don't know / not yet decided",
+          hint: 'Leaves affected compliance gates as unknown (UNDETERMINED) until confirmed.',
+          maps: nullMap
+        });
+      }
+    });
+
+    return qs;
     }
 
     // Generic short-description questions (credit/RAG/other)
@@ -452,6 +493,23 @@
         ]
       });
     }
+
+    qs.forEach((q) => {
+      if (!q.options.some((o) => o.id === 'dont_know')) {
+        const nullMap = {};
+        q.options.forEach((o) => {
+          Object.keys(o.maps || {}).forEach((k) => {
+            if (k.startsWith('gate_') && k !== 'gate_9_clear_pii') nullMap[k] = null;
+          });
+        });
+        q.options.push({
+          id: 'dont_know',
+          label: "Don't know / not yet decided",
+          hint: 'Leaves affected compliance gates as unknown (UNDETERMINED) until confirmed.',
+          maps: nullMap
+        });
+      }
+    });
 
     return qs;
   }
@@ -516,15 +574,16 @@
         normalizedGates[g.id] = (val && allowed.has(val)) ? val : null;
       }
     }
-    return {
-      ok: true,
-      payload: {
-        status: 'ready',
-        project_summary: String(obj.project_summary || ''),
-        gates: normalizedGates,
-        rationales: (obj.rationales && typeof obj.rationales === 'object') ? obj.rationales : {}
-      }
-    };
+      return {
+        ok: true,
+        payload: {
+          status: 'ready',
+          project_summary: String(obj.project_summary || ''),
+          gates: normalizedGates,
+          missingGates: getMissingRelevantGates(normalizedGates),
+          rationales: (obj.rationales && typeof obj.rationales === 'object') ? obj.rationales : {}
+        }
+      };
   }
 
   function addUnique(arr, items) {
@@ -532,15 +591,19 @@
   }
 
   function evaluateUseCase(answers, mrmData) {
-    const scope = answers.gate_1_scope;
-    const prohibited = answers.gate_2_prohibited;
-    const natCredit = answers.gate_3_natural_person_credit;
-    const fraudGate = answers.gate_4_fraud_derogation;
-    const roleAns = answers.gate_5_role;
-    const gpaiAns = answers.gate_6_interaction_gpai;
-    const matAns = answers.gate_7_autonomy_materiality;
-    const doraAns = answers.gate_8_dora_hosting;
-    const flags = Array.isArray(answers.gate_9_data_dynamic) ? answers.gate_9_data_dynamic : [];
+    const a = answers || {};
+    const scope = isGateUnset(a.gate_1_scope) ? null : a.gate_1_scope;
+    const prohibited = isGateUnset(a.gate_2_prohibited) ? null : a.gate_2_prohibited;
+    const natCredit = isGateUnset(a.gate_3_natural_person_credit) ? null : a.gate_3_natural_person_credit;
+    const fraudGate = isGateUnset(a.gate_4_fraud_derogation) ? null : a.gate_4_fraud_derogation;
+    const roleAns = isGateUnset(a.gate_5_role) ? null : a.gate_5_role;
+    const gpaiAns = isGateUnset(a.gate_6_interaction_gpai) ? null : a.gate_6_interaction_gpai;
+    const matAns = isGateUnset(a.gate_7_autonomy_materiality) ? null : a.gate_7_autonomy_materiality;
+    const doraAns = isGateUnset(a.gate_8_dora_hosting) ? null : a.gate_8_dora_hosting;
+    const flags = Array.isArray(a.gate_9_data_dynamic) ? a.gate_9_data_dynamic : [];
+
+    const missingGates = getMissingRelevantGates(a);
+    const isComplete = missingGates.length === 0;
 
     const reqIds = [];
     const bridgeIds = [];
@@ -550,16 +613,50 @@
     const liveToday = [];
     const dueDec2027 = [];
 
-    let doraLevel = 'LOW';
+    let doraLevel = 'UNDETERMINED';
     if (doraAns === 'external_critical' || flags.includes('confidential_external_api')) {
       doraLevel = 'HIGH';
       ruleTrace.push('Gate 8/9: External SaaS / cloud LLM API with critical function or confidential data → DORA HIGH.');
     } else if (doraAns === 'external_non_critical' || doraAns === 'internal_critical') {
       doraLevel = 'MODERATE';
       ruleTrace.push(`Gate 8: ${doraAns === 'external_non_critical' ? 'Non-critical external vendor/API' : 'Internal critical function'} → DORA MODERATE.`);
-    } else {
+    } else if (doraAns === 'internal_low') {
       doraLevel = 'LOW';
       ruleTrace.push('Gate 8: Internal low-criticality tool → DORA LOW.');
+    } else {
+      doraLevel = 'UNDETERMINED';
+      ruleTrace.push('Gate 8: Unanswered — DORA exposure cannot be determined.');
+    }
+
+    if (prohibited === 'yes') {
+      ruleTrace.push('Gate 2: Confirmed/selected Article 5 prohibited AI practice → HARD STOP.');
+      warnings.push({
+        severity: 'critical',
+        title: 'HARD STOP — Prohibited AI Practice (Article 5)',
+        detail: 'No model, AI system, or credit-supporting tool may be designed, procured, or deployed if it involves a prohibited practice. Temporary approval (§11.4.1) cannot bypass Article 5.',
+        citation: 'AIA Art. 5 · v2.0 §2.3.6 · §11.4.1 · [AIR-11]'
+      });
+      return {
+        aiActTier: 'PROHIBITED',
+        aiActLevel: 'PROHIBITED',
+        aiActRole: 'Blocked (Art. 5)',
+        art25Flip: false,
+        doraLevel,
+        mrmTier: 'BLOCKED',
+        quadrant: 'BLOCKED',
+        isComplete,
+        missingGates,
+        deadlines: {
+          liveToday: ['AIA Art. 5 Prohibition (live since 2 Feb 2025; new bans 2 Dec 2026) — Escalate to Legal/Compliance immediately'],
+          dueDec2027: []
+        },
+        warnings,
+        triggeredReqIds: ['AIR-11'],
+        triggeredBridgeIds: [],
+        triggeredKriIds: [],
+        triggeredTestTypes: 'none',
+        ruleTrace
+      };
     }
 
     if (scope === 'fixed_rules') {
@@ -588,6 +685,8 @@
         doraLevel,
         mrmTier: 'Fixed-Rule Tool (§2.3.3)',
         quadrant: 'OOS',
+        isComplete,
+        missingGates,
         deadlines: { liveToday, dueDec2027 },
         warnings,
         triggeredReqIds: reqIds,
@@ -598,46 +697,23 @@
       };
     }
 
-    if (prohibited === 'yes') {
-      ruleTrace.push('Gate 2: Potential Article 5 prohibited AI practice detected → HARD STOP.');
-      warnings.push({
-        severity: 'critical',
-        title: 'HARD STOP — Prohibited AI Practice (Article 5)',
-        detail: 'No model, AI system, or credit-supporting tool may be designed, procured, or deployed if it involves a prohibited practice. Temporary approval (§11.4.1) cannot bypass Article 5.',
-        citation: 'AIA Art. 5 · v2.0 §2.3.6 · §11.4.1 · [AIR-11]'
-      });
-      return {
-        aiActTier: 'PROHIBITED',
-        aiActLevel: 'PROHIBITED',
-        aiActRole: 'Blocked (Art. 5)',
-        art25Flip: false,
-        doraLevel,
-        mrmTier: 'BLOCKED',
-        quadrant: 'BLOCKED',
-        deadlines: {
-          liveToday: ['AIA Art. 5 Prohibition (live since 2 Feb 2025; new bans 2 Dec 2026) — Escalate to Legal/Compliance immediately'],
-          dueDec2027: []
-        },
-        warnings,
-        triggeredReqIds: ['AIR-11'],
-        triggeredBridgeIds: [],
-        triggeredKriIds: [],
-        triggeredTestTypes: 'none',
-        ruleTrace
-      };
+    if (scope !== null && prohibited === 'no') {
+      addUnique(reqIds, ['AIR-10', 'AIR-11', 'SKL-05']);
+      addUnique(liveToday, [
+        'AIA Art. 4 AI literacy measures for staff operating/overseeing system (live 2 Feb 2025)',
+        'AIA Art. 5 prohibited-AI screening logged at initiation (live 2 Feb 2025)'
+      ]);
+    } else if (prohibited === null) {
+      ruleTrace.push('Gate 2: Unanswered — prohibited AI screening (Art. 5) is incomplete.');
     }
 
-    addUnique(reqIds, ['AIR-10', 'AIR-11', 'SKL-05']);
-    addUnique(liveToday, [
-      'AIA Art. 4 AI literacy for staff operating/overseeing system (live 2 Feb 2025)',
-      'AIA Art. 5 prohibited-AI screening logged at initiation (live 2 Feb 2025)'
-    ]);
-
-    let aiActTier = 'MINIMAL RISK (AI System)';
-    let aiActLevel = 'LOWER';
+    let aiActTier = 'UNDETERMINED';
+    let aiActLevel = 'UNDETERMINED';
     let isHighRisk = false;
 
-    if (natCredit === 'yes') {
+    if (scope === null) {
+      ruleTrace.push('Gate 1: Unanswered — AI system / model scope cannot be determined.');
+    } else if (natCredit === 'yes') {
       if (fraudGate === 'pure_fraud') {
         aiActTier = 'CARVED OUT (Pure Fraud — 5(b))';
         aiActLevel = 'LOWER';
@@ -660,6 +736,8 @@
           detail: 'Whenever an Annex III-listed system is claimed not to be high-risk under Art. 6(3), the assessment must be documented before the system is put into service.',
           citation: 'AIA Art. 6(3)–(4) · v1.0 §28.4.2 [AIR-01]'
         });
+      } else if (fraudGate === null) {
+        ruleTrace.push('Gate 4: Unanswered — fraud carve-out / profiling check required to classify Annex III 5(b).');
       } else if (scope === 'simple_scorecard') {
         isHighRisk = true;
         aiActTier = 'HIGH-RISK CANDIDATE (§28.3.2 Legal Opinion)';
@@ -698,16 +776,29 @@
         detail: 'Annex III Point 5(b) covers creditworthiness of natural persons (including sole proprietors in NL/EU practice). Keep monitoring if sole proprietors or personal guarantees enter the portfolio.',
         citation: 'AIA Annex III 5(b) · v1.0 §23 / §28.3.1'
       });
+    } else if (natCredit === null) {
+      ruleTrace.push('Gate 3: Unanswered — natural-person creditworthiness scope cannot be determined.');
+    } else if (gpaiAns === null) {
+      ruleTrace.push('Gate 6: Unanswered — direct AI interaction / GPAI dependency cannot be determined.');
+    } else if (fraudGate === null) {
+      ruleTrace.push('Gate 4: Unanswered — fraud carve-out / profiling check cannot be determined.');
     } else if (gpaiAns === 'direct_interaction_gpai' || gpaiAns === 'direct_interaction_only' || gpaiAns === 'synthetic_content' || scope === 'genai_rag') {
       aiActTier = 'LIMITED RISK (Art. 50 / GPAI)';
       aiActLevel = 'LOWER';
       ruleTrace.push('Gate 6: Direct AI interaction / synthetic content / GPAI backbone without Annex III credit scoring → LIMITED RISK (Art. 50).');
     } else {
-      ruleTrace.push('Gate 3/6: In-scope AI system outside Annex III 5(b) and Art. 50 → MINIMAL RISK.');
+      aiActTier = 'MINIMAL RISK (AI System)';
+      aiActLevel = 'LOWER';
+      ruleTrace.push('Gate 3/6: In-scope AI system outside Annex III 5(b) and Art. 50.');
+    }
+
+    if (prohibited === null && aiActLevel === 'LOWER') {
+      aiActLevel = 'UNDETERMINED';
+      aiActTier = 'UNDETERMINED (Art. 5 screening unanswered)';
     }
 
     let art25Flip = false;
-    let aiActRole = 'Deployer (Art. 26)';
+    let aiActRole = 'UNDETERMINED';
     if (roleAns === 'in_house') {
       aiActRole = 'Provider + Deployer';
       ruleTrace.push('Gate 5: Built in-house → Bank is both Provider and Deployer.');
@@ -724,12 +815,15 @@
           citation: 'AIA Art. 25 · v2.0 §15.2.8 · [AIR-24]'
         });
       }
-    } else if (gpaiAns === 'direct_interaction_gpai') {
+    } else if (roleAns === 'vendor_as_is' && gpaiAns === 'direct_interaction_gpai') {
       aiActRole = 'Deployer (Upstream GPAI)';
       ruleTrace.push('Gate 5/6: Uses third-party GPAI/LLM platform as intended → Deployer (upstream vendor = GPAI Provider).');
-    } else {
+    } else if (roleAns === 'vendor_as_is') {
       aiActRole = 'Deployer (Art. 26)';
       ruleTrace.push('Gate 5: Off-the-shelf vendor used strictly as intended → Deployer.');
+    } else {
+      aiActRole = 'UNDETERMINED';
+      ruleTrace.push('Gate 5: Unanswered — value-chain role cannot be determined.');
     }
 
     if (gpaiAns === 'direct_interaction_gpai' || gpaiAns === 'direct_interaction_only' || gpaiAns === 'synthetic_content' || scope === 'genai_rag') {
@@ -794,7 +888,7 @@
       });
     }
 
-    let mrmTier = 'Tier 3';
+    let mrmTier = 'UNDETERMINED';
     if (matAns === 'automated_core' || flags.includes('dynamic_production_updates')) {
       mrmTier = 'Tier 1';
       if (flags.includes('dynamic_production_updates')) {
@@ -805,15 +899,30 @@
           citation: 'v1.0 §7.2.5 · §28.2.3–28.2.4 [MLR-04]'
         });
       }
+    } else if (matAns === null) {
+      mrmTier = 'UNDETERMINED';
+      ruleTrace.push(
+        isHighRisk || doraLevel === 'HIGH'
+          ? 'Gate 7: Unanswered — MRM tier cannot be finalized yet (note: §7.2.5 floor is at least Tier 2).'
+          : 'Gate 7: Unanswered — decision autonomy & prudential materiality required for MRM tier.'
+      );
     } else if (matAns === 'irb_or_medium' || isHighRisk || doraLevel === 'HIGH') {
       mrmTier = 'Tier 2';
+    } else if (matAns === 'low_support' && isComplete) {
+      mrmTier = 'Tier 3';
+    } else {
+      mrmTier = 'UNDETERMINED';
+      ruleTrace.push('Gate 7: Other relevant gates unanswered — cannot finalize Tier 3.');
     }
-    ruleTrace.push(`Gate 7 / §7.2.5: Recommended MRM tier → ${mrmTier}.`);
+    if (mrmTier !== 'UNDETERMINED') {
+      ruleTrace.push(`Gate 7 / §7.2.5: Recommended MRM tier → ${mrmTier}.`);
+    }
 
-    let quadrant = 'OOS';
+    let quadrant = 'UNDETERMINED';
     if (aiActLevel === 'HIGH' && doraLevel === 'HIGH') quadrant = 'G.8';
-    else if (aiActLevel === 'HIGH') quadrant = 'G.6';
-    else if (doraLevel === 'HIGH') quadrant = 'G.7';
+    else if (aiActLevel === 'HIGH' && doraLevel !== 'UNDETERMINED') quadrant = 'G.6';
+    else if (doraLevel === 'HIGH' && aiActLevel === 'LOWER') quadrant = 'G.7';
+    else if (aiActLevel === 'LOWER' && doraLevel !== 'UNDETERMINED') quadrant = 'OOS';
 
     let triggeredTestTypes = 'none';
     const needsMlTests = isHighRisk || scope === 'ai_ml';
@@ -835,6 +944,8 @@
       doraLevel,
       mrmTier,
       quadrant,
+      isComplete,
+      missingGates,
       deadlines: { liveToday, dueDec2027 },
       warnings,
       triggeredReqIds: reqIds,
@@ -980,13 +1091,23 @@
         const rationale = payload.rationales && payload.rationales[g.id] ? [String(payload.rationales[g.id])] : [];
         state.extracted[g.id] = { value: state.answers[g.id], inferred: true, evidence: rationale };
       });
-      state.messages.push({
-        role: 'assistant',
-        text: `${state.projectSummary} I have mapped all 9 compliance gates below — your deterministic verdict is ready.`
-      });
+      const missing = Array.isArray(payload.missingGates) ? payload.missingGates : getMissingRelevantGates(state.answers);
       state.llmHistory.push({ role: 'assistant', content: JSON.stringify(payload) });
-      state.showReport = true;
-      state.gatesExpanded = false;
+      if (missing.length > 0) {
+        state.messages.push({
+          role: 'assistant',
+          text: `${state.projectSummary} Some required gates are still unset (${missing.join(', ')}). Please complete them below before viewing the final verdict.`
+        });
+        state.showReport = true;
+        state.gatesExpanded = true;
+      } else {
+        state.messages.push({
+          role: 'assistant',
+          text: `${state.projectSummary} I have mapped all 9 compliance gates below — your verdict is ready.`
+        });
+        state.showReport = true;
+        state.gatesExpanded = false;
+      }
     }
   }
 
@@ -1339,17 +1460,20 @@
     `;
   }
 
-  function renderCollapsedGates() {
+  function renderCollapsedGates(verdict) {
     const rel = getRelevantGates(state.answers);
+    const missing = (verdict && Array.isArray(verdict.missingGates)) ? verdict.missingGates : getMissingRelevantGates(state.answers);
     const chips = rel.map((gid) => {
       const g = GATES.find((x) => x.id === gid);
       if (!g || g.type === 'multi') return '';
       const val = state.answers[gid];
       const opt = g.options.find((o) => o.value === val);
-      return `<span class="signal-chip signal-ok">G${g.number}: ${esc(opt ? opt.label : (val || 'Unset'))}</span>`;
+      const isMissing = isGateUnset(val);
+      return `<span class="signal-chip ${isMissing ? 'signal-miss' : 'signal-ok'}">G${g.number}: ${esc(opt ? opt.label : (val || 'Unset'))}</span>`;
     }).join('');
 
-    const expandedHtml = state.gatesExpanded ? `
+    const showExpanded = state.gatesExpanded || missing.length > 0;
+    const expandedHtml = showExpanded ? `
       <div class="gates-grid" style="margin-top:12px;">
         ${rel.map((gid) => {
           const g = GATES.find((x) => x.id === gid);
@@ -1379,11 +1503,11 @@
       <div class="gate-summary-bar">
         <div class="gate-summary-head">
           <div>
-            <strong>9-Gate Legal Mapping Complete</strong>
+            <strong>${missing.length > 0 ? `Incomplete Gate Mapping (${missing.length} unanswered)` : 'Gate Mapping Complete'}</strong>
             ${state.projectSummary ? `<span style="color:#475569;margin-left:8px;font-size:12.5px;">${esc(state.projectSummary)}</span>` : ''}
           </div>
           <button type="button" class="btn-secondary no-print" id="btn-toggle-gates-panel">
-            ${state.gatesExpanded ? 'Hide 9 Gates' : 'Inspect / Override 9 Gates'}
+            ${showExpanded ? 'Hide 9 Gates' : 'Inspect / Override 9 Gates'}
           </button>
         </div>
         <div class="signal-strip" style="margin:8px 0 0;">${chips}</div>
@@ -1487,7 +1611,7 @@
           <div class="no-print"><button type="button" class="btn-primary" id="btn-print">Print / Save as PDF</button></div>
         </div>
 
-        ${renderCollapsedGates()}
+        ${renderCollapsedGates(v)}
 
         <div class="verdict-grid" style="margin-top:16px;">
           <div class="verdict-card ${verdictToneAi(v.aiActLevel)}"><div class="verdict-label">EU AI Act Risk Tier</div><div class="verdict-value">${esc(v.aiActTier)}</div></div>
@@ -1664,6 +1788,13 @@
     const applyFbBtn = rootEl.querySelector('#btn-apply-fallback');
     if (applyFbBtn) {
       applyFbBtn.addEventListener('click', () => {
+        const unanswered = state.fallbackQuestions.filter((q) => !state.fallbackSelections[q.id]);
+        if (unanswered.length > 0) {
+          state.error = `Please select an answer (or "Don't know / not yet decided") for all ${state.fallbackQuestions.length} clarification questions before continuing.`;
+          render();
+          return;
+        }
+        state.error = '';
         state.fallbackQuestions.forEach((q) => {
           const picked = q.options.find((o) => o.id === state.fallbackSelections[q.id]);
           if (!picked) return;
@@ -1681,9 +1812,12 @@
           });
         });
         state.fallbackQuestions = [];
-        state.projectSummary = 'Clarified offline and mapped across all 9 gates.';
+        const missing = getMissingRelevantGates(state.answers);
+        state.projectSummary = missing.length > 0
+          ? `Clarified offline with ${missing.length} unanswered gate(s) marked UNDETERMINED.`
+          : 'Clarified offline and mapped across all relevant gates.';
         state.showReport = true;
-        state.gatesExpanded = false;
+        state.gatesExpanded = missing.length > 0;
         render();
         const el = document.getElementById('step-3-report');
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
