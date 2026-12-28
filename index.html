@@ -47,8 +47,8 @@
     </div>
   </header>
 
-  <div class="sticky-controls">
-    <div class="container controls-inner">
+  <div class="layer-bar">
+    <div class="container">
       <div class="layer-toggles" role="group" aria-label="Toggle framework layers">
         <span class="controls-label">Layers</span>
         <button type="button" class="toggle-pill active layer-0" data-toggle="showBaseline" aria-pressed="true">
@@ -64,7 +64,11 @@
           <span class="swatch swatch-bridge"></span>Highlight Bridges
         </button>
       </div>
+    </div>
+  </div>
 
+  <div class="sticky-tabs">
+    <div class="container tab-bar-wrap">
       <nav class="tab-bar" role="tablist" aria-label="Explorer views">
         <button type="button" id="tab-lifecycle" class="tab-btn active" role="tab" aria-selected="true" aria-controls="app-view" tabindex="0" data-tab="lifecycle">
           7-Stage Lifecycle Diff

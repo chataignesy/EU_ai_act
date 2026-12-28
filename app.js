@@ -559,12 +559,14 @@
             }
           </div>
           <h4 class="drawer-section-title">Matrix Reference (v1.0 &sect;19.2.5)</h4>
-          <table class="matrix-mini">
-            <thead>
-              <tr><th>Tier (Inherent)</th><th>Strong</th><th>Adequate</th><th>Weak</th></tr>
-            </thead>
-            <tbody>${matrixRows}</tbody>
-          </table>
+          <div class="data-table-wrap">
+            <table class="matrix-mini">
+              <thead>
+                <tr><th>Tier (Inherent)</th><th>Strong</th><th>Adequate</th><th>Weak</th></tr>
+              </thead>
+              <tbody>${matrixRows}</tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -646,11 +648,13 @@
 
           <div class="axis-head axis-head-ai">High AI Act<br/><span style="font-weight:400;">(Annex III 5(b))</span></div>
           <button type="button" class="quad-card ${active.id === 'G.6' ? 'active' : ''}" data-select-example="G.6">
+            <div class="quad-axes-mobile"><span class="badge badge-ai">High AI Act</span><span class="badge badge-dora">Mod DORA</span></div>
             <div class="quad-id"><span>G.6 &middot; Tier 1</span><span class="badge badge-ai">Provider+Deployer</span></div>
             <div class="quad-title">${esc(g6.name)}</div>
             <div class="quad-desc">Heavy fairness &amp; conformity burden (2 Dec 2027); internal IT covers most DORA risk.</div>
           </button>
           <button type="button" class="quad-card ${active.id === 'G.8' ? 'active' : ''}" data-select-example="G.8">
+            <div class="quad-axes-mobile"><span class="badge badge-ai">High AI Act</span><span class="badge badge-dora">High DORA</span></div>
             <div class="quad-id"><span>G.8 &middot; Tier 1</span><span class="badge badge-netnew">Dual Peak</span></div>
             <div class="quad-title">${esc(g8.name)}</div>
             <div class="quad-desc">Full intensity on both overlays + Art. 25 role-flip &amp; silent vendor API traps.</div>
@@ -658,11 +662,13 @@
 
           <div class="axis-head axis-head-ai">Lower AI Act<br/><span style="font-weight:400;">(Minimal / Limited)</span></div>
           <div class="quad-card quad-oos">
+            <div class="quad-axes-mobile"><span class="badge badge-unchanged">Lower AI Act</span><span class="badge badge-reused">Low/Mod DORA</span></div>
             <div class="quad-id"><span>v1.0 &sect;2.3.3</span><span class="badge badge-unchanged">Out of Scope</span></div>
             <div class="quad-title">Deterministic Calculators / EUCs</div>
             <div class="quad-desc">Fixed-rule spreadsheets without estimation, AI, or external API dependency.</div>
           </div>
           <button type="button" class="quad-card ${active.id === 'G.7' ? 'active' : ''}" data-select-example="G.7">
+            <div class="quad-axes-mobile"><span class="badge badge-unchanged">Lower AI Act</span><span class="badge badge-dora">High DORA</span></div>
             <div class="quad-id"><span>G.7 &middot; Tier 2</span><span class="badge badge-dora">Live Today</span></div>
             <div class="quad-title">${esc(g7.name)}</div>
             <div class="quad-desc"><strong>Low AI Act risk &ne; low risk:</strong> missing DORA Art. 30 clause lifts residual risk to High.</div>
