@@ -63,7 +63,8 @@
       type: 'single',
       options: [
         { value: 'no', label: 'No prohibited practices', hint: 'Confirmed clear of Article 5 red lines.' },
-        { value: 'yes', label: 'Yes / possibly involves a prohibited practice', hint: 'Triggers mandatory hard stop — cannot proceed.' }
+        { value: 'potential', label: 'Potential match — needs Legal/Compliance review', hint: 'Keyword match or conflicting statement detected; not a confirmed legal conclusion.' },
+        { value: 'yes', label: 'Yes — confirmed prohibited practice', hint: 'Triggers mandatory hard stop — cannot proceed.' }
       ]
     },
     {
@@ -233,6 +234,68 @@
     return { answers: nextAnswers, extracted: nextExtracted, conflicts };
   }
 
+  const PROHIBITED_TERMS = [
+    { label: 'social scoring', regex: /\bsocial\s+scoring\b/ig },
+    { label: 'subliminal technique', regex: /\bsubliminal(?:\s+techniques?)?\b/ig },
+    { label: 'emotion recognition', regex: /\bemotion\s+recognition\b/ig },
+    { label: 'emotion inference', regex: /\bemotion\s+inference\b/ig },
+    { label: 'biometric categorisation', regex: /\bbiometric\s+categori[sz]ation\b/ig },
+    { label: 'manipulative technique', regex: /\bmanipulative\s+techniques?\b/ig },
+    { label: 'exploiting vulnerabilities', regex: /\bexploit\w*\s+(?:\w+\s+)?vulnerabilit\w*\b/ig },
+    { label: 'cognitive behavioural manipulation', regex: /\bcognitive\s+behavio\w*\s+manipulation\b/ig }
+  ];
+
+  function detectProhibitedSignals(text) {
+    const s = String(text || '');
+    const generalDenial = /\bno\s+prohibited(?:\s+ai)?\s+practices?\b|\bclear\s+of\s+article\s*5\b|\bno\s+art(?:icle|\.)?\s*5\b/i.test(s);
+    const matchedTerms = [];
+    const negatedTerms = [];
+
+    for (const term of PROHIBITED_TERMS) {
+      let m;
+      term.regex.lastIndex = 0;
+      while ((m = term.regex.exec(s)) !== null) {
+        const prefixStart = Math.max(0, m.index - 45);
+        const prefix = s.slice(prefixStart, m.index);
+        // Only check negation inside the same clause (since last sentence/clause boundary)
+        const clausePrefix = prefix.split(/[.;!?\n]/).pop() || '';
+        const isNegated = /\b(?:no|not|never|without|excludes?|free\s+of|does\s+not\s+(?:use|perform|include|do)|doesn't\s+(?:use|perform|include|do)|do\s+not\s+(?:use|perform|include|do)|don't\s+(?:use|perform|include|do)|will\s+not\s+(?:use|perform)|won't\s+(?:use|perform))\b(?:\s+\w+){0,3}\s*$/i.test(clausePrefix);
+        if (isNegated) {
+          if (!negatedTerms.includes(term.label)) negatedTerms.push(term.label);
+        } else if (!matchedTerms.includes(term.label)) {
+          matchedTerms.push(term.label);
+        }
+      }
+    }
+
+    if (matchedTerms.length > 0) {
+      const ev = [`Potential Art. 5 term detected (needs Legal/Compliance review): ${matchedTerms.join(', ')}`];
+      if (generalDenial) {
+        ev.push('Contradicts general "no prohibited practices" claim — keyword match takes priority until Legal reviews.');
+      }
+      return { value: 'potential', matchedTerms, negatedTerms, generalDenial, evidence: ev };
+    }
+    if (negatedTerms.length > 0) {
+      return {
+        value: 'no',
+        matchedTerms,
+        negatedTerms,
+        generalDenial,
+        evidence: [`Specific Art. 5 term(s) explicitly negated: ${negatedTerms.join(', ')}`]
+      };
+    }
+    if (generalDenial) {
+      return {
+        value: 'no',
+        matchedTerms,
+        negatedTerms,
+        generalDenial,
+        evidence: ['Explicitly confirms no prohibited AI practices']
+      };
+    }
+    return { value: null, matchedTerms, negatedTerms, generalDenial, evidence: [] };
+  }
+
   function extractSignals(rawText) {
     const t = String(rawText || '').trim();
     const lc = t.toLowerCase();
@@ -267,12 +330,11 @@
     }
 
     // Gate 2: Prohibited AI
-    const negProhibited = /\bno\s+prohibited(?:\s+ai)?\s+practices?\b|\bclear\s+of\s+article\s*5\b|\bno\s+art(?:icle|\.)?\s*5\b/i.test(t);
-    const posProhibited = /\b(social\s+scoring|subliminal|emotion\s+recognition|emotion\s+inference|biometric\s+categori[sz]ation|manipulative\s+technique|exploit\w*\s+vulnerabilit|cognitive\s+behavio\w*\s+manipulation)\b/i.test(t);
-    if (posProhibited && !negProhibited) {
-      record('gate_2_prohibited', 'yes', ['Detected potential Article 5 prohibited AI term']);
-    } else if (negProhibited) {
-      record('gate_2_prohibited', 'no', ['Explicitly confirms no prohibited AI practices']);
+    const probSig = detectProhibitedSignals(t);
+    if (probSig.value === 'potential') {
+      record('gate_2_prohibited', 'potential', probSig.evidence);
+    } else if (probSig.value === 'no') {
+      record('gate_2_prohibited', 'no', probSig.evidence);
     } else if (hasNoAi || isDevVetting) {
       record('gate_2_prohibited', 'no', [isDevVetting ? 'Internal data-vetting / engineering workflow (no Art. 5 practice)' : 'Not an AI system']);
     } else {
@@ -686,7 +748,15 @@
     }
 
     if (prohibited === 'yes') {
-      ruleTrace.push('Gate 2: Confirmed/selected Article 5 prohibited AI practice → HARD STOP.');
+      ruleTrace.push('Gate 2: Confirmed Article 5 prohibited AI practice → HARD STOP.');
+      if (scope === 'fixed_rules') {
+        warnings.push({
+          severity: 'critical',
+          title: 'Contradiction: Fixed-Rule Scope Flagged With Prohibited AI Practice',
+          detail: 'Gate 1 says "fixed deterministic rules" (§2.3.3) while Gate 2 indicates a prohibited AI practice (Art. 5). The prohibited-practice flag is NOT discarded — escalate to Legal/Compliance immediately to resolve the contradiction.',
+          citation: 'AIA Art. 5 · v1.0 §2.3.3 · v2.0 §2.3.6'
+        });
+      }
       warnings.push({
         severity: 'critical',
         title: 'HARD STOP — Prohibited AI Practice (Article 5)',
@@ -705,6 +775,45 @@
         missingGates,
         deadlines: {
           liveToday: ['AIA Art. 5 Prohibition (live since 2 Feb 2025; new bans 2 Dec 2026) — Escalate to Legal/Compliance immediately'],
+          dueDec2027: []
+        },
+        warnings,
+        triggeredReqIds: ['AIR-11'],
+        triggeredBridgeIds: [],
+        triggeredKriIds: [],
+        triggeredTestTypes: 'none',
+        ruleTrace
+      };
+    }
+
+    if (prohibited === 'potential') {
+      ruleTrace.push('Gate 2: Potential Article 5 term detected (not a confirmed legal conclusion) → route to Legal/Compliance review.');
+      if (scope === 'fixed_rules') {
+        warnings.push({
+          severity: 'warning',
+          title: 'Contradiction: Fixed-Rule Scope With Potential Article 5 Match',
+          detail: 'Gate 1 says "fixed deterministic rules" (§2.3.3) while Gate 2 flagged a potential Article 5 practice. The Art. 5 flag takes priority and is NOT discarded — Legal/Compliance must verify scope and applicability.',
+          citation: 'AIA Art. 5 · v1.0 §2.3.3 · [AIR-11]'
+        });
+      }
+      warnings.push({
+        severity: 'warning',
+        title: 'Legal/Compliance Review Required — Potential Article 5 Match',
+        detail: 'A keyword match is not a legal conclusion, but takes priority over general denials and low-risk defaults. Do not deploy until Legal/Compliance clears Article 5.',
+        citation: 'AIA Art. 5 · v2.0 §2.3.6 · [AIR-11]'
+      });
+      return {
+        aiActTier: 'NEEDS LEGAL REVIEW (Potential Art. 5)',
+        aiActLevel: 'REVIEW_REQUIRED',
+        aiActRole: 'Legal/Compliance Review Required',
+        art25Flip: false,
+        doraLevel,
+        mrmTier: 'ON HOLD (Art. 5 Review)',
+        quadrant: 'BLOCKED',
+        isComplete,
+        missingGates,
+        deadlines: {
+          liveToday: ['AIA Art. 5 screening review required before design/deployment (live since 2 Feb 2025; new bans 2 Dec 2026)'],
           dueDec2027: []
         },
         warnings,
@@ -1342,6 +1451,7 @@
 
   function verdictToneAi(level) {
     if (level === 'PROHIBITED') return 'verdict-critical';
+    if (level === 'REVIEW_REQUIRED') return 'verdict-amber';
     if (level === 'HIGH') return 'verdict-high';
     if (level === 'LOWER') return 'verdict-amber';
     return 'verdict-neutral';

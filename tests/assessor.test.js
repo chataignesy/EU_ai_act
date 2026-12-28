@@ -180,3 +180,44 @@ test('A4: follow-up selection does not silently downgrade detected higher-risk g
   assert.equal(res.conflicts[0].currentValue, 'yes');
   assert.equal(res.conflicts[0].proposedValue, 'no');
 });
+
+test('A5: detected emotion recognition overrides general denial as potential Art. 5', () => {
+  const text = 'AI performs emotion recognition of employees. No prohibited practices.';
+  const sig = assessor.extractSignals(text);
+  assert.equal(sig.gate_2_prohibited.value, 'potential');
+  assert.match(sig.gate_2_prohibited.evidence.join(' '), /emotion recognition/i);
+  const answers = emptyAnswers();
+  answers.gate_1_scope = 'ai_ml';
+  answers.gate_2_prohibited = sig.gate_2_prohibited.value;
+  answers.gate_8_dora_hosting = 'internal_low';
+  const v = assessor.evaluateUseCase(answers, mrmData);
+  assert.equal(v.aiActTier, 'NEEDS LEGAL REVIEW (Potential Art. 5)');
+  assert.notEqual(v.aiActLevel, 'LOWER');
+});
+
+test('A5: specific negation of Art. 5 terms is not flagged', () => {
+  const text = 'AI scoring model; does not use emotion recognition and has no social scoring.';
+  const sig = assessor.extractSignals(text);
+  assert.equal(sig.gate_2_prohibited.value, 'no');
+});
+
+test('A5: fixed_rules combined with prohibited yes or potential surfaces contradiction', () => {
+  const vYes = assessor.evaluateUseCase({
+    ...emptyAnswers(),
+    gate_1_scope: 'fixed_rules',
+    gate_2_prohibited: 'yes',
+    gate_8_dora_hosting: 'internal_low'
+  }, mrmData);
+  assert.equal(vYes.aiActLevel, 'PROHIBITED');
+  assert.equal(vYes.mrmTier, 'BLOCKED');
+  assert.ok(vYes.warnings.some((w) => /contradiction/i.test(w.title) || /contradiction/i.test(w.detail)));
+
+  const vPot = assessor.evaluateUseCase({
+    ...emptyAnswers(),
+    gate_1_scope: 'fixed_rules',
+    gate_2_prohibited: 'potential',
+    gate_8_dora_hosting: 'internal_low'
+  }, mrmData);
+  assert.equal(vPot.aiActTier, 'NEEDS LEGAL REVIEW (Potential Art. 5)');
+  assert.ok(vPot.warnings.some((w) => /contradiction/i.test(w.title) || /contradiction/i.test(w.detail)));
+});
