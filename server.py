@@ -15,18 +15,29 @@ Endpoints:
 from __future__ import annotations
 
 import argparse
-import functools
 import json
 import os
 import pathlib
+import posixpath
 import shutil
 import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parent
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
+ALLOWED_STATIC_FILES: dict[str, tuple[str, str]] = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/assessor.html": ("assessor.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+    "/assessor.js": ("assessor.js", "application/javascript; charset=utf-8"),
+    "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "/data/mrm_v1_to_v2_diff.json": ("data/mrm_v1_to_v2_diff.json", "application/json; charset=utf-8"),
+    "/data/mrm_v1_to_v2_diff.js": ("data/mrm_v1_to_v2_diff.js", "application/javascript; charset=utf-8"),
+}
 DEFAULT_MODELS = {
     "gemini_api": "gemini-2.5-flash",
     "openai_api": "gpt-4o-mini",
@@ -248,22 +259,67 @@ def call_openai_api(api_key: str, model: str, system_prompt: str, messages: list
     return text_out
 
 
-class AssessorHandler(SimpleHTTPRequestHandler):
-    def end_headers(self) -> None:
-        if self.path.split("?", 1)[0].endswith((".html", ".js", ".css")) or self.path == "/":
-            self.send_header("Cache-Control", "no-store, must-revalidate")
-        super().end_headers()
+def normalize_static_route(raw_path: str) -> str | None:
+    parsed = urllib.parse.urlparse(raw_path)
+    decoded = urllib.parse.unquote(parsed.path)
+    if "\x00" in decoded or "\\" in decoded:
+        return None
+    segments = [seg for seg in decoded.split("/") if seg]
+    if ".." in segments:
+        return None
+    if decoded == "/":
+        return "/"
+    normalized = posixpath.normpath("/" + decoded.lstrip("/"))
+    if decoded.endswith("/") and normalized != "/":
+        return None
+    return normalized
 
-    def _send_json(self, status_code: int, body: dict) -> None:
+
+def build_allowed_hosts(bind_host: str, port: int) -> set[str]:
+    clean = bind_host.strip().lower()
+    hosts: set[str] = set()
+    if clean in ("0.0.0.0", "::", ""):
+        base_hosts = {"127.0.0.1", "localhost", "[::1]"}
+    elif clean in LOOPBACK_HOSTS:
+        base_hosts = {"127.0.0.1", "localhost", "[::1]"}
+    else:
+        bracketed = f"[{clean}]" if ":" in clean and not clean.startswith("[") else clean
+        base_hosts = {bracketed}
+    for h in base_hosts:
+        hosts.add(f"{h}:{port}")
+        if port in (80, 443):
+            hosts.add(h)
+    return hosts
+
+
+class AssessorHandler(BaseHTTPRequestHandler):
+    root_dir: pathlib.Path = ROOT_DIR
+    allowed_hosts: set[str] = set()
+
+    def _is_allowed_host(self) -> bool:
+        host_header = (self.headers.get("Host") or "").strip().lower()
+        if not host_header:
+            return False
+        if self.allowed_hosts:
+            return host_header in self.allowed_hosts
+        port = self.server.server_address[1]
+        return host_header in build_allowed_hosts("127.0.0.1", port)
+
+    def _send_json(self, status_code: int, body: dict, head_only: bool = False) -> None:
         raw = json.dumps(body).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(raw)
+        if not head_only:
+            self.wfile.write(raw)
 
-    def do_GET(self) -> None:
+    def _serve_static(self, head_only: bool = False) -> None:
+        if not self._is_allowed_host():
+            self._send_json(403, {"ok": False, "error": "Forbidden Host header."}, head_only=head_only)
+            return
+
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/config":
             backends = detect_backends()
@@ -275,11 +331,47 @@ class AssessorHandler(SimpleHTTPRequestHandler):
                     "backends": backends,
                     "defaultModels": DEFAULT_MODELS,
                 },
+                head_only=head_only,
             )
             return
-        super().do_GET()
+
+        route = normalize_static_route(self.path)
+        entry = ALLOWED_STATIC_FILES.get(route) if route is not None else None
+        if not entry:
+            self._send_json(404, {"ok": False, "error": "Not found"}, head_only=head_only)
+            return
+
+        rel_file, content_type = entry
+        file_path = (self.root_dir / rel_file).resolve()
+        try:
+            file_path.relative_to(self.root_dir.resolve())
+        except ValueError:
+            self._send_json(404, {"ok": False, "error": "Not found"}, head_only=head_only)
+            return
+        if not file_path.is_file():
+            self._send_json(404, {"ok": False, "error": "Not found"}, head_only=head_only)
+            return
+
+        raw = file_path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(raw)))
+        if rel_file.endswith((".html", ".js", ".css")):
+            self.send_header("Cache-Control", "no-store, must-revalidate")
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(raw)
+
+    def do_GET(self) -> None:
+        self._serve_static(head_only=False)
+
+    def do_HEAD(self) -> None:
+        self._serve_static(head_only=True)
 
     def do_POST(self) -> None:
+        if not self._is_allowed_host():
+            self._send_json(403, {"ok": False, "error": "Forbidden Host header."})
+            return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path != "/api/interview":
             self._send_json(404, {"ok": False, "error": "Not found"})
@@ -346,16 +438,37 @@ class AssessorHandler(SimpleHTTPRequestHandler):
             self._send_json(502, {"ok": False, "error": f"{backend} request failed: {exc}"})
 
 
+def create_server(host: str, port: int, root_dir: pathlib.Path = ROOT_DIR) -> ThreadingHTTPServer:
+    resolved_root = pathlib.Path(root_dir).resolve()
+    handler_cls = type(
+        "ConfiguredAssessorHandler",
+        (AssessorHandler,),
+        {
+            "root_dir": resolved_root,
+            "allowed_hosts": set(),
+        },
+    )
+    server = ThreadingHTTPServer((host, port), handler_cls)
+    actual_port = server.server_address[1]
+    handler_cls.allowed_hosts = build_allowed_hosts(host, actual_port)
+    return server
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serve EU AI Act & DORA MRM Assessor with subscription CLI & API-key proxy.")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000)")
     args = parser.parse_args()
 
+    if args.host.strip().lower() not in LOOPBACK_HOSTS:
+        print(
+            f"WARNING: Binding to non-loopback host '{args.host}'. "
+            "Only bind externally on trusted networks."
+        )
+
     load_dotenv(ROOT_DIR / ".env")
     backends = detect_backends()
-    handler = functools.partial(AssessorHandler, directory=str(ROOT_DIR))
-    server = ThreadingHTTPServer((args.host, args.port), handler)
+    server = create_server(args.host, args.port, root_dir=ROOT_DIR)
     print(f"Serving {ROOT_DIR} at http://{args.host}:{args.port}/assessor.html")
     print(f"Detected backends: {backends} | default={pick_default_backend(backends)}")
     try:
