@@ -885,11 +885,16 @@
         addUnique(reqIds, ['DOR-01']);
         addUnique(liveToday, ['DORA Register of Information & ICT asset tagging (live 17 Jan 2025)']);
       }
+      if (doraAns === 'external_non_critical') {
+        addUnique(reqIds, ['DOR-09']);
+        addUnique(bridgeIds, ['bridge_2']);
+        addUnique(liveToday, ['DORA Art. 30(2) baseline ICT contractual terms (live 17 Jan 2025)']);
+      }
       if (doraLevel === 'HIGH') {
-        addUnique(reqIds, ['DOR-06', 'DOR-07']);
+        addUnique(reqIds, ['DOR-09', 'DOR-06', 'DOR-07']);
         addUnique(kriIds, ['KRI-17', 'KRI-18']);
         addUnique(bridgeIds, ['bridge_2', 'bridge_3']);
-        addUnique(liveToday, ['DORA Art. 30 contractual clauses & exit plan (live 17 Jan 2025)']);
+        addUnique(liveToday, ['DORA Art. 30(2)/(3) contractual clauses & exit plan (live 17 Jan 2025)']);
       }
       warnings.push({
         severity: 'info',
@@ -1120,20 +1125,25 @@
       });
     }
 
+    const isExternalIct = doraAns === 'external_non_critical' || doraAns === 'external_critical' || flags.includes('confidential_external_api');
     if (doraLevel === 'HIGH') {
-      addUnique(reqIds, ['DOR-01', 'DOR-02', 'DOR-03', 'DOR-04', 'DOR-05', 'DOR-06', 'DOR-07', 'DOR-08']);
+      addUnique(reqIds, ['DOR-01', 'DOR-02', 'DOR-03', 'DOR-04', 'DOR-05', 'DOR-06', 'DOR-07', 'DOR-08', 'DOR-09', 'DOR-10']);
       addUnique(bridgeIds, ['bridge_1', 'bridge_2', 'bridge_3']);
       addUnique(kriIds, ['KRI-17', 'KRI-18']);
       addUnique(liveToday, [
         'DORA Arts. 8 & 28–29 Register of Information & concentration check (live 17 Jan 2025)',
-        'DORA Art. 30 mandatory contracts, non-training clause, audit rights & exit plan (live 17 Jan 2025)',
-        'DORA Arts. 9, 11, 17–23 & 25–26 DLP, fallback, incident reporting & resilience testing (live 17 Jan 2025)'
+        'DORA Art. 30(2)/(3) statutory contractual clauses, audit rights & exit plan (live 17 Jan 2025; Bank-standard AI terms under DOR-10)',
+        'DORA Arts. 9, 11, 17–23 & 25–26 security, fallback, incident reporting & resilience testing (live 17 Jan 2025)'
       ]);
     } else if (doraLevel === 'MODERATE') {
       addUnique(reqIds, ['DOR-01', 'DOR-02', 'DOR-03', 'DOR-04', 'DOR-05', 'DOR-07']);
       addUnique(bridgeIds, ['bridge_1', 'bridge_3']);
       addUnique(kriIds, ['KRI-18']);
-      if (roleAns === 'vendor_as_is' || roleAns === 'vendor_modified') {
+      if (isExternalIct) {
+        addUnique(reqIds, ['DOR-09', 'DOR-10']);
+        addUnique(liveToday, ['DORA Art. 30(2) baseline contractual terms for external ICT providers (live 17 Jan 2025; Bank-standard AI terms under DOR-10)']);
+      }
+      if (roleAns === 'vendor_as_is' || roleAns === 'vendor_modified' || roleAns === 'vendor_finetuned' || roleAns === 'vendor_rebranded_repurposed') {
         addUnique(reqIds, ['DOR-08']);
         addUnique(bridgeIds, ['bridge_2']);
       }

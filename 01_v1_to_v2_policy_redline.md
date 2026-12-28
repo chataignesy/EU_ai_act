@@ -96,7 +96,7 @@
 | `KRI-14` | Annex III High-Risk AI models without completed FRIA and conformity pack *(enforced from 2 Dec 2027)* | EU AI Act | `0` | `–` | `≥ 1` |
 | `KRI-15` | High-Risk or automated credit scoring models with an open unmitigated fairness/bias finding | EU AI Act | `0` | `1` | `≥ 2` |
 | `KRI-16` | High-Risk AI models with human-oversight override rate outside approved bands *(automation-bias floor or ceiling)* | EU AI Act | `0` | `1` | `≥ 2` |
-| `KRI-17` | Credit AI / vendor models supporting critical functions lacking a compliant DORA Art. 30 contract or tested exit plan | DORA | `0` | `–` | `≥ 1` |
+| `KRI-17` | Credit AI / vendor models supporting critical functions lacking statutory DORA Art. 30(2)/(3) clauses, tested exit plan, or applicable `DOR-10` Bank-standard addendum | DORA | `0` | `–` | `≥ 1` |
 | `KRI-18` | AI / vendor model ICT or serious AI incidents triggering DORA Art. 19 or AIA Art. 73 reporting *(rolling 12 months)* | `BRIDGE` (`bridge_3`) | `0` | `1` | `≥ 2` |
 
 ---
@@ -144,8 +144,8 @@
   - `NET-NEW` **`8.3.5` (special-category data for bias testing — conditional permission):** *"Providers and deployers of AI systems and models (high-risk and non-high-risk) are permitted—not obligated—to process special-category personal data only where strictly necessary to detect and correct bias (i.e., anonymised/synthetic data is insufficient) and only under documented cumulative safeguards: pseudonymisation or encryption, strict access restriction and logging, no unauthorised transfer or reuse, and deletion once bias is corrected or the retention limit expires."*  
     `Basis: AIA Art. 4a (cross-referenced from Art. 10(6); inserted by Reg. (EU) 2026/1744, live since 27 Jul 2026) [AIR-12] — [TO VERIFY: confirm exact consolidated OJ paragraph numbering for Art. 4a(1)–(2) and Art. 10(6)]`
 - **DORA Redline:**
-  - `EXTENDED` **`8.1.4` (AI data-pipeline security — `bridge_1`):** *"Training data sets, feature stores, prompt libraries and RAG vector indices must be protected by encryption, least-privilege access controls, data-loss prevention (DLP) and integrity checks against unauthorised alteration, leakage or data poisoning."*  
-    `Basis: DORA Art. 9 (law, live since 17 Jan 2025) [DOR-02]`
+  - `EXTENDED` **`8.1.4` (AI data-pipeline security — `bridge_1`):** *"ICT systems and data supporting models and AI tools must be protected by access control, encryption, resilience and integrity safeguards under DORA Art. 9 (`[DOR-02]`, **Law**). As a **Bank standard (`[DOR-10]`, Design)**, feature stores, prompt libraries and RAG vector indices will also apply DLP and anti-poisoning checks."*  
+    `Basis: DORA Art. 9 (law, live since 17 Jan 2025) [DOR-02]; Bank standard [DOR-10]`
 
 ---
 
@@ -162,8 +162,8 @@
   - `NET-NEW` **`9.4.7` (Upstream GPAI documentation):** *"Where an in-scope credit risk tool relies on a general-purpose AI model from a third party, the developer must collect and archive the provider's technical summary, training-content policy summary and known capability limits."*  
     `Basis: AIA Arts. 53–55 (law, live since 2 Aug 2025) [AIR-15]`
 - **DORA Redline:**
-  - `EXTENDED` **`9.4.8` (Secure AI SDLC — `bridge_1`):** *"AI development and integration pipelines must enforce secure software development controls: scanning of open-source packages, checksum or signature verification of external model weights, isolated inference environments, and API timeout/rate-limit handling."*  
-    `Basis: DORA Arts. 9, 25 (law, live since 17 Jan 2025) [DOR-03]`
+  - `EXTENDED` **`9.4.8` (Secure AI SDLC — `bridge_1`):** *"AI development and integration pipelines must comply with DORA ICT risk management, security and change controls (`[DOR-03]`, **Law**). As a **Bank standard (`[DOR-10]`, Design)**, pipelines will also enforce open-source dependency scanning, checksum or signature verification of external model weights, isolated inference environments, and API timeout/rate-limit handling."*  
+    `Basis: DORA Arts. 9, 25 (law, live since 17 Jan 2025) [DOR-03]; Bank standard [DOR-10]`
 
 ---
 
@@ -251,10 +251,13 @@
 - **DORA & EU AI Act Redline (`BRIDGE` — `bridge_2`):**
   - `NET-NEW` **`16.2.4` (Pre-contract AI-extended TPRM & DORA Arts. 28–29):** *"Before procuring any third-party AI model, credit SaaS or external LLM API, the Bank must: (a) assess ICT concentration and sub-outsourcing risk (including underlying cloud/foundation-model providers); (b) log the arrangement in the supervisory Register of Information; and (c) verify the vendor's Annex IV summary, Instructions for Use, GPAI documentation (where applicable) and conformity status ahead of 2 December 2027."*  
     `Basis: DORA Arts. 28–29 (law, live) ↔ AIA Arts. 13, 26, 53–55 (law) [DOR-01, AIR-14, AIR-15, AIR-24]`
-  - `NET-NEW` **`16.2.5` (Mandatory DORA Art. 30 contractual clauses):** *"Contracts for third-party AI models or LLM APIs supporting credit risk or critical functions must include: binding service levels, geographic data residency commitments, strict **no-training-on-Bank-data** clauses, unrestricted access and audit rights for the Bank and its supervisors (DNB/ECB), sub-outsourcing notice, incident notification SLAs (aligned with `bridge_3`), advance notice of model/version updates, and a documented, testable **exit strategy**."*  
-    `Basis: DORA Art. 30 (law, live since 17 Jan 2025) [DOR-06]`
-  - `EXTENDED` **`16.4.3` (Silent upstream LLM/API updates & Art. 25 guardrail):** *"The prohibition on automatic production updates extends explicitly to **silent upstream foundation-model weight updates, prompt-filter changes and API deprecations**. Owners must pin model snapshots where available and monitor provider release channels. No team may fine-tune or repurpose a vendor high-risk AI model without completing the Article 25 check in `15.2.8`."*  
-    `Basis: DORA Arts. 28–30 (law, live); AIA Art. 25 (law) [DOR-08, AIR-24]`
+  - `NET-NEW` **`16.2.5` (DORA Art. 30(2)/(3) statutory clauses & Bank-standard AI clauses):**
+    - **All external ICT third-party contracts (`DOR-09`, Law — `DORA Art. 30(2)`):** Must specify service descriptions, subcontracting conditions, **the regions/countries where services are provided and data is processed/stored plus advance notice of location changes** *(note: Art. 30(2)(b) requires specifying locations, not that they be EU-only)*, data protection/access/recovery/return, incident assistance, authority cooperation, and termination rights.
+    - **Critical or important functions (`DOR-06`, Law — `DORA Art. 30(3)`):** Must additionally include full quantitative/qualitative SLA descriptions with updates/revisions, notice periods & reporting of material developments impacting delivery, unrestricted Bank/DNB/ECB audit and inspection rights, and a documented, testable **exit strategy** with adequate transition periods.
+    - **Bank-standard AI/LLM addendum (`DOR-10`, Design):** For AI/LLM APIs, the Bank will additionally seek **EU data-residency preference**, strict **no-training-on-Bank-data / zero-retention** clauses, and **advance notice of model-weight updates**.  
+    `Basis: DORA Art. 30(2) [DOR-09] & Art. 30(3) [DOR-06] (law, live since 17 Jan 2025); Bank standard [DOR-10]`
+  - `EXTENDED` **`16.4.3` (Vendor updates & Art. 25 guardrail):** *"Owners must monitor provider SLAs, subcontracting changes, and material developments impacting delivery (`[DOR-08]`, **Law**). As a **Bank standard (`[DOR-10]`, Design)**, the prohibition on automatic production updates extends to silent upstream foundation-model weight updates, prompt-filter changes and API deprecations, and owners will pin model snapshots where supported. No team may fine-tune or repurpose a vendor high-risk AI model without completing the Article 25 check in `15.2.8`."*  
+    `Basis: DORA Arts. 28–30 (law, live) [DOR-08]; Bank standard [DOR-10]; AIA Art. 25 (law) [AIR-24]`
 
 ---
 

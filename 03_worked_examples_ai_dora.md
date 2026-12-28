@@ -68,10 +68,10 @@ Inherent risk is **Medium** (Tier 2).
 | 4. Data quality | Adequate | Corpus metadata tagging incomplete for amendment dates |
 | 5. Use and overrides | Strong | Mandatory human modeller sign-off; Art. 50 banner active |
 | **6. AI Act & fairness *(new)*** | Strong | Art. 5 clear; Art. 4 & 50 live; non-High-Risk rationale logged |
-| **7. ICT & DORA *(new)*** | **Weak** | **Master API contract lacks DORA Art. 30 non-training clause & tested exit plan** |
+| **7. ICT & DORA *(new)*** | **Weak** | **Master API contract lacks DORA Art. 30(3) exit plan & Bank-standard (`DOR-10`) non-training clause** |
 
 - **Result:** Under a pure EU AI Act checklist, this assistant looks **low risk**. Under v2.0, **Dimension 7 (DORA)** is **Weak** → **High residual risk** (and **`KRI-17` turns Red**!).
-- **Action:** Execute a DORA Art. 30 addendum (zero-retention / no-training-on-Bank-data, EU residency, DNB/ECB audit rights, alternative LLM exit plan), register the vendor in the Register of Information (`DOR-01`), purge superseded EU texts from the RAG index (bringing hallucination rate to `1.2%`, Green), and pin the LLM API snapshot (`DOR-08`).
+- **Action:** Execute a DORA Art. 30(2)/(3) addendum covering **statutory** clauses (`DOR-09`/`DOR-06`: service/data locations & change notice, SLAs, DNB/ECB audit rights, alternative LLM exit plan) plus the **Bank-standard** AI addendum (`DOR-10`: zero-retention / no-training-on-Bank-data, EU residency preference, snapshot pinning), register the vendor in the Register of Information (`DOR-01`), and purge superseded EU texts from the RAG index (bringing hallucination rate to `1.2%`, Green).
 
 ---
 

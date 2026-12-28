@@ -335,3 +335,22 @@ test('C2: high-risk verdicts include Art. 111(2) legacy caveat and AIR-25', () =
   assert.ok(v.warnings.some((w) => /Art\. 111\(2\)/i.test(w.title) || /Art\. 111\(2\)/i.test(w.citation)));
   assert.ok(v.warnings.some((w) => /not a blanket exemption/i.test(w.detail)));
 });
+
+test('C3 & C4: external_non_critical triggers DOR-09 (not DOR-06), external_critical triggers both and DOR-10 is Design', () => {
+  const nonCrit = assessor.evaluateUseCase({
+    ...g7Complete(),
+    gate_8_dora_hosting: 'external_non_critical',
+    gate_9_data_dynamic: []
+  }, mrmData);
+  assert.ok(nonCrit.triggeredReqIds.includes('DOR-09'));
+  assert.ok(!nonCrit.triggeredReqIds.includes('DOR-06'));
+  assert.ok(nonCrit.triggeredReqIds.includes('DOR-10'));
+
+  const crit = assessor.evaluateUseCase(g7Complete(), mrmData);
+  assert.ok(crit.triggeredReqIds.includes('DOR-09'));
+  assert.ok(crit.triggeredReqIds.includes('DOR-06'));
+  assert.ok(crit.triggeredReqIds.includes('DOR-10'));
+
+  const dor10 = mrmData.requirements_delta.find((r) => r.id === 'DOR-10');
+  assert.equal(dor10.type, 'Design');
+});
