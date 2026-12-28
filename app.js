@@ -809,18 +809,115 @@
     `;
   }
 
+  let lastDrawerTrigger = null;
+
+  function announceStatus(msg) {
+    const el = document.getElementById('status-announcer');
+    if (!el) return;
+    el.textContent = '';
+    setTimeout(() => { el.textContent = String(msg || ''); }, 10);
+  }
+
+  function getFocusableIn(container) {
+    return Array.from(container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'))
+      .filter((el) => el.offsetParent !== null || el === document.activeElement);
+  }
+
+  function setBackgroundInert(isInert) {
+    document.querySelectorAll('header, .sticky-controls, .layer-bar, .sticky-tabs, main, footer').forEach((el) => {
+      el.inert = isInert;
+      if (isInert) el.setAttribute('aria-hidden', 'true');
+      else el.removeAttribute('aria-hidden');
+    });
+    document.body.classList.toggle('drawer-open', isInert);
+  }
+
+  function handleDrawerKeydown(e) {
+    const drawer = document.getElementById('inspector-drawer');
+    if (!drawer || drawer.classList.contains('hidden')) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeDrawer();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const items = getFocusableIn(drawer);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  function captureFocusSnapshot(rootEl) {
+    const active = document.activeElement;
+    const snap = { scrollX: window.scrollX, scrollY: window.scrollY, selector: null, selStart: null, selEnd: null };
+    if (!active || !rootEl || !rootEl.contains(active)) return snap;
+    if (active.id) {
+      snap.selector = `#${CSS.escape ? CSS.escape(active.id) : active.id}`;
+    } else {
+      for (const attr of ['data-open-req', 'data-open-chapter', 'data-open-stage', 'data-select-bridge', 'data-ch-status', 'data-preset', 'data-calc-tier', 'data-select-example', 'data-jump-calc']) {
+        if (active.hasAttribute(attr)) {
+          const val = active.getAttribute(attr);
+          snap.selector = `[${attr}="${val.replace(/"/g, '\\"')}"]`;
+          break;
+        }
+      }
+      if (!snap.selector && active.hasAttribute('data-dim-key')) {
+        snap.selector = `[data-dim-key="${active.getAttribute('data-dim-key')}"][data-dim-val="${active.getAttribute('data-dim-val')}"]`;
+      }
+    }
+    if (typeof active.selectionStart === 'number') {
+      snap.selStart = active.selectionStart;
+      snap.selEnd = active.selectionEnd;
+    }
+    return snap;
+  }
+
+  function restoreFocusSnapshot(rootEl, snap) {
+    if (!snap) return;
+    window.scrollTo(snap.scrollX, snap.scrollY);
+    if (!snap.selector || !rootEl) return;
+    let target = null;
+    try { target = rootEl.querySelector(snap.selector); } catch (_err) { target = null; }
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (snap.selStart !== null && typeof target.setSelectionRange === 'function') {
+      try { target.setSelectionRange(snap.selStart, snap.selEnd); } catch (_err) {}
+    }
+  }
+
   function openDrawer(eyebrow, title, bodyHtml) {
+    const drawer = document.getElementById('inspector-drawer');
+    if (drawer.classList.contains('hidden')) {
+      lastDrawerTrigger = document.activeElement;
+    }
     document.getElementById('drawer-eyebrow').textContent = eyebrow;
     document.getElementById('drawer-title').textContent = title;
     document.getElementById('drawer-body').innerHTML = bodyHtml;
     document.getElementById('drawer-backdrop').classList.remove('hidden');
-    document.getElementById('inspector-drawer').classList.remove('hidden');
+    drawer.classList.remove('hidden');
+    setBackgroundInert(true);
     bindDynamicEvents(document.getElementById('drawer-body'));
+    const closeBtn = document.getElementById('drawer-close');
+    if (closeBtn) closeBtn.focus();
   }
 
   function closeDrawer() {
+    const drawer = document.getElementById('inspector-drawer');
+    if (drawer.classList.contains('hidden')) return;
     document.getElementById('drawer-backdrop').classList.add('hidden');
-    document.getElementById('inspector-drawer').classList.add('hidden');
+    drawer.classList.add('hidden');
+    setBackgroundInert(false);
+    if (lastDrawerTrigger && lastDrawerTrigger.isConnected && typeof lastDrawerTrigger.focus === 'function') {
+      lastDrawerTrigger.focus({ preventScroll: true });
+    }
+    lastDrawerTrigger = null;
   }
 
   function renderReqMiniList(reqIds) {
@@ -1074,22 +1171,35 @@
     if (exportBtn) exportBtn.addEventListener('click', exportFilteredCsv);
   }
 
-  function syncTabButtons() {
+  function syncTabButtons(shouldFocus) {
+    let activeBtn = null;
     document.querySelectorAll('.tab-btn').forEach((btn) => {
       const isAct = btn.getAttribute('data-tab') === state.activeTab;
       btn.classList.toggle('active', isAct);
       btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      btn.setAttribute('tabindex', isAct ? '0' : '-1');
+      if (isAct) activeBtn = btn;
     });
+    const panel = document.getElementById('app-view');
+    if (panel) panel.setAttribute('aria-labelledby', `tab-${state.activeTab}`);
+    if (activeBtn) {
+      if (typeof activeBtn.scrollIntoView === 'function') {
+        activeBtn.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
+      }
+      if (shouldFocus) activeBtn.focus({ preventScroll: true });
+    }
   }
 
   function renderView() {
     const view = document.getElementById('app-view');
+    const snap = captureFocusSnapshot(view);
     if (state.activeTab === 'lifecycle') view.innerHTML = renderLifecycleTab();
     else if (state.activeTab === 'chapters') view.innerHTML = renderChaptersTab();
     else if (state.activeTab === 'operational') view.innerHTML = renderOperationalTab();
     else if (state.activeTab === 'examples') view.innerHTML = renderExamplesTab();
     else if (state.activeTab === 'register') view.innerHTML = renderRegisterTab();
     bindDynamicEvents(view);
+    restoreFocusSnapshot(view, snap);
   }
 
   function renderAll() {
@@ -1109,19 +1219,33 @@
       });
     });
 
-    document.querySelectorAll('.tab-btn').forEach((btn) => {
+    const tabButtons = Array.from(document.querySelectorAll('.tab-btn'));
+    tabButtons.forEach((btn, idx) => {
       btn.addEventListener('click', () => {
         state.activeTab = btn.getAttribute('data-tab');
-        syncTabButtons();
+        syncTabButtons(false);
         renderAll();
+        announceStatus(`Showing ${btn.textContent.replace(/\s+/g, ' ').trim()}`);
+      });
+      btn.addEventListener('keydown', (e) => {
+        let nextIdx = -1;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabButtons.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabButtons.length) % tabButtons.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = tabButtons.length - 1;
+        if (nextIdx >= 0) {
+          e.preventDefault();
+          state.activeTab = tabButtons[nextIdx].getAttribute('data-tab');
+          syncTabButtons(true);
+          renderAll();
+          announceStatus(`Showing ${tabButtons[nextIdx].textContent.replace(/\s+/g, ' ').trim()}`);
+        }
       });
     });
 
     document.getElementById('drawer-close').addEventListener('click', closeDrawer);
     document.getElementById('drawer-backdrop').addEventListener('click', closeDrawer);
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeDrawer();
-    });
+    document.addEventListener('keydown', handleDrawerKeydown);
   }
 
   async function loadData() {

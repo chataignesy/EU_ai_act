@@ -43,7 +43,7 @@
         </div>
       </div>
 
-      <div class="kpi-strip" id="kpi-strip" aria-live="polite"></div>
+      <div class="kpi-strip" id="kpi-strip"></div>
     </div>
   </header>
 
@@ -66,19 +66,19 @@
       </div>
 
       <nav class="tab-bar" role="tablist" aria-label="Explorer views">
-        <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="lifecycle">
+        <button type="button" id="tab-lifecycle" class="tab-btn active" role="tab" aria-selected="true" aria-controls="app-view" tabindex="0" data-tab="lifecycle">
           7-Stage Lifecycle Diff
         </button>
-        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="chapters">
+        <button type="button" id="tab-chapters" class="tab-btn" role="tab" aria-selected="false" aria-controls="app-view" tabindex="-1" data-tab="chapters">
           Chapter Redlines <span class="tab-count">28+11</span>
         </button>
-        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="operational">
+        <button type="button" id="tab-operational" class="tab-btn" role="tab" aria-selected="false" aria-controls="app-view" tabindex="-1" data-tab="operational">
           Risk Score, KRIs &amp; Tests
         </button>
-        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="examples">
+        <button type="button" id="tab-examples" class="tab-btn" role="tab" aria-selected="false" aria-controls="app-view" tabindex="-1" data-tab="examples">
           Worked Examples <span class="tab-count">G.6–G.8</span>
         </button>
-        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="register">
+        <button type="button" id="tab-register" class="tab-btn" role="tab" aria-selected="false" aria-controls="app-view" tabindex="-1" data-tab="register">
           Requirements Register
         </button>
       </nav>
@@ -86,8 +86,9 @@
   </div>
 
   <main class="container main-content">
+    <div id="status-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
     <div id="active-bridge-banner" class="bridge-banner hidden" role="status"></div>
-    <section id="app-view" aria-live="polite"></section>
+    <section id="app-view" role="tabpanel" aria-labelledby="tab-lifecycle"></section>
   </main>
 
   <footer class="site-footer">

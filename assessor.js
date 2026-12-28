@@ -1833,6 +1833,7 @@
       applyLlmPayload(parsed.payload);
     } catch (err) {
       state.error = err.message;
+      announceStatus('Request failed');
     } finally {
       state.loading = false;
       render();
@@ -1889,21 +1890,123 @@
       text: `Loaded worked example ${preset.shortLabel} with pre-filled answers (marked "preset example"). Review or edit any answer below to see how the result changes.`
     });
     render();
+    announceStatus(`Loaded worked example ${preset.shortLabel}`);
     const rep = document.getElementById('step-3-report');
     if (rep) rep.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  let lastDrawerTrigger = null;
+
+  function announceStatus(msg) {
+    const el = document.getElementById('status-announcer');
+    if (!el) return;
+    el.textContent = '';
+    setTimeout(() => { el.textContent = String(msg || ''); }, 10);
+  }
+
+  function getFocusableIn(container) {
+    return Array.from(container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'))
+      .filter((el) => el.offsetParent !== null || el === document.activeElement);
+  }
+
+  function setBackgroundInert(isInert) {
+    document.querySelectorAll('header, .sticky-controls, .layer-bar, .sticky-tabs, main, footer').forEach((el) => {
+      el.inert = isInert;
+      if (isInert) el.setAttribute('aria-hidden', 'true');
+      else el.removeAttribute('aria-hidden');
+    });
+    document.body.classList.toggle('drawer-open', isInert);
+  }
+
+  function handleDrawerKeydown(e) {
+    const drawer = document.getElementById('inspector-drawer');
+    if (!drawer || drawer.classList.contains('hidden')) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeDrawer();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const items = getFocusableIn(drawer);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  function captureFocusSnapshot(rootEl) {
+    const active = document.activeElement;
+    const snap = { scrollX: window.scrollX, scrollY: window.scrollY, selector: null, selStart: null, selEnd: null };
+    if (!active || !rootEl || !rootEl.contains(active)) return snap;
+    if (active.id) {
+      snap.selector = `#${CSS.escape ? CSS.escape(active.id) : active.id}`;
+    } else {
+      for (const attr of ['data-check-req', 'data-open-req', 'data-check-filter', 'data-preset-id', 'data-backend', 'data-fallback-q', 'data-append-reply', 'data-gate-single', 'data-gate-multi']) {
+        if (active.hasAttribute(attr)) {
+          const val = active.getAttribute(attr);
+          const extra = active.hasAttribute('value') ? `[value="${active.value.replace(/"/g, '\\"')}"]` : '';
+          snap.selector = `[${attr}="${val.replace(/"/g, '\\"')}"]${extra}`;
+          break;
+        }
+      }
+      if (!snap.selector && active.tagName === 'SUMMARY') {
+        const parent = active.closest('details[data-details-id]');
+        if (parent) {
+          snap.selector = `details[data-details-id="${parent.getAttribute('data-details-id')}"] > summary`;
+        }
+      }
+    }
+    if (typeof active.selectionStart === 'number') {
+      snap.selStart = active.selectionStart;
+      snap.selEnd = active.selectionEnd;
+    }
+    return snap;
+  }
+
+  function restoreFocusSnapshot(rootEl, snap) {
+    if (!snap) return;
+    window.scrollTo(snap.scrollX, snap.scrollY);
+    if (!snap.selector || !rootEl) return;
+    let target = null;
+    try { target = rootEl.querySelector(snap.selector); } catch (_err) { target = null; }
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (snap.selStart !== null && typeof target.setSelectionRange === 'function') {
+      try { target.setSelectionRange(snap.selStart, snap.selEnd); } catch (_err) {}
+    }
+  }
+
   function openDrawer(eyebrow, title, bodyHtml) {
+    const drawer = document.getElementById('inspector-drawer');
+    if (drawer.classList.contains('hidden')) {
+      lastDrawerTrigger = document.activeElement;
+    }
     document.getElementById('drawer-eyebrow').textContent = eyebrow;
     document.getElementById('drawer-title').textContent = title;
     document.getElementById('drawer-body').innerHTML = bodyHtml;
     document.getElementById('drawer-backdrop').classList.remove('hidden');
-    document.getElementById('inspector-drawer').classList.remove('hidden');
+    drawer.classList.remove('hidden');
+    setBackgroundInert(true);
+    const closeBtn = document.getElementById('drawer-close');
+    if (closeBtn) closeBtn.focus();
   }
 
   function closeDrawer() {
+    const drawer = document.getElementById('inspector-drawer');
+    if (drawer.classList.contains('hidden')) return;
     document.getElementById('drawer-backdrop').classList.add('hidden');
-    document.getElementById('inspector-drawer').classList.add('hidden');
+    drawer.classList.add('hidden');
+    setBackgroundInert(false);
+    if (lastDrawerTrigger && lastDrawerTrigger.isConnected && typeof lastDrawerTrigger.focus === 'function') {
+      lastDrawerTrigger.focus({ preventScroll: true });
+    }
+    lastDrawerTrigger = null;
   }
 
   function openReqDrawer(reqId) {
@@ -2498,8 +2601,10 @@
 
   function render() {
     const rootEl = document.getElementById('assessor-view');
+    const snap = captureFocusSnapshot(rootEl);
     rootEl.innerHTML = renderChatCard() + renderConfirmationCard() + renderReport();
     bindEvents(rootEl);
+    restoreFocusSnapshot(rootEl, snap);
   }
 
   function submitChatInput() {
@@ -2600,6 +2705,7 @@
         const unanswered = state.fallbackQuestions.filter((q) => !state.fallbackSelections[q.id]);
         if (unanswered.length > 0) {
           state.error = `Please select an answer (or "Don't know / not yet decided") for all ${state.fallbackQuestions.length} clarification questions before continuing.`;
+          announceStatus(`${unanswered.length} answer(s) needed`);
           render();
           return;
         }
@@ -2657,6 +2763,7 @@
         state.showReport = true;
         state.gatesExpanded = getMissingRelevantGates(state.answers).length > 0;
         render();
+        announceStatus('Verdict ready');
         const el = document.getElementById('step-3-report');
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
@@ -2756,7 +2863,7 @@
       await detectProxy();
       document.getElementById('drawer-close').addEventListener('click', closeDrawer);
       document.getElementById('drawer-backdrop').addEventListener('click', closeDrawer);
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+      document.addEventListener('keydown', handleDrawerKeydown);
       render();
     } catch (err) {
       document.getElementById('assessor-view').innerHTML = `
