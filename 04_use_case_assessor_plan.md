@@ -18,14 +18,14 @@ Steps 1 and 2 created a static and interactive **policy diff** (`v1.0 → v2.0`)
 
 ---
 
-## 2. Engine Architecture: Offline-First Deterministic Core (+ Optional LLM Hook)
+## 2. Engine Architecture: Deterministic Rules Over Confirmed Gate Answers
 
-A banking compliance tool cannot behave like an unexplainable black box. The assessor separates **text parsing** from **legal judgment**:
+A banking compliance tool cannot behave like an unexplainable black box. The assessor separates **text parsing / clarification** from **legal judgment**:
 
-| Phase | Parsing Layer (Free Text → 9 Gate Signals) | Decision Engine (9 Gates → Verdict) | Deployment / Dependencies |
+| Mode | Parsing Layer (Free Text → Proposed Gate Answers) | Decision Engine (Confirmed Gates → Verdict) | Deployment / Dependencies |
 |---|---|---|---|
-| **Phase 3A *(Default — Recommended first)*** | Deterministic client-side keyword / phrase / pattern extractor (`assessor.js`) with explicit confidence markers (`Detected` vs. `Missing / Ambiguous`). | **100% deterministic 9-gate decision tree.** Every verdict cites the exact rule path, statutory article, and v1.0/v2.0 clause. | Zero backend, zero API keys, works offline (`file://`) and on GitHub Pages. No hallucination risk. |
-| **Phase 3B *(Optional future enhancement)*** | **BYOK / Local LLM Adapter** (OpenAI-compatible API or local Ollama endpoint) that parses complex multi-paragraph narratives into the *exact same 9 structured gate answers*. | **Same deterministic 9-gate decision tree.** LLM output never writes the legal verdict—it only pre-fills editable gate answers for human confirmation. | Opt-in only; bank confidential text never leaves the browser unless the user explicitly configures an endpoint. |
+| **Offline Guided Fallback *(default via `file://`)* ** | Deterministic client-side keyword / pattern extractor (`assessor.js`) with explicit `Detected` vs. `Missing / Ambiguous` markers and context-aware follow-up questions. | **Deterministic 9-gate decision rules applied to the answers you confirm.** Unanswered relevant gates return `UNDETERMINED` (never default to low risk). | Zero backend, zero API keys, works offline (`file://`) and on GitHub Pages. |
+| **Unified Conversational Mode *(via `server.py` or API key)* ** | Installed subscription CLI (`agy -p` / `claude -p`) or commercial API key (**Google Gemini / OpenAI only** — NO local LLM / Ollama) asking project-specific questions and proposing gate answers + rationales for human confirmation. | **Same deterministic 9-gate decision rules**, executed only after the user reviews, edits (`overridden`), or confirms (`confirmed`) the proposed gate answers. | Subscription CLI via `server.py`, or user-supplied API key (`sessionStorage` only). |
 
 ---
 
@@ -100,11 +100,12 @@ Before Step 3 is marked complete, the deterministic engine must pass all 8 canon
 
 ---
 
-## 5. Open Design Decisions (Before Coding Step 3)
+## 5. Settled Design Decisions
 
-1. **Placement:** Confirm integrating as **Tab 6 (`Use-Case Assessor`)** inside [`index.html`](./index.html) (recommended — reuses drawer, CSS, and `MRM_DIFF_DATA`) vs. building a standalone `assessor.html` page.
-2. **Parser Scope:** Confirm starting with **Phase 3A** (100% offline deterministic extractor + 9-gate adaptive Q&A — fast, auditable, zero API keys) and keeping **Phase 3B** (optional BYOK / local Ollama parser) as a follow-up upgrade.
-3. **Export Format:** Confirm **Markdown (`.md`) + JSON (`.json`)** intake memos are sufficient (or whether a printable PDF-friendly view is also desired).
+1. **Placement:** Built as a standalone page ([`assessor.html`](./assessor.html)) cross-linked with [`index.html`](./index.html), sharing `styles.css` and `data/mrm_v1_to_v2_diff.json` / `.js`.
+2. **Backend Scope:** Unified conversational intake using official subscription CLIs (`agy` / `claude` via `server.py`), commercial API keys (Gemini / OpenAI only — **no local LLM / Ollama**), and context-aware offline fallback when opened directly via `file://`.
+3. **Human Confirmation & Provenance:** Proposed LLM gate answers are presented for review (`inferred` → `confirmed` / `overridden` / `unset`) before rendering the verdict using deterministic rules.
+4. **Output Format:** Interactive webpage dashboard with checkable readiness checklist, clickable Inspector Drawer, live 2×2 placement, and clean browser **Print / Save as PDF** (no `.md`/`.json` downloads).
 
 ---
 

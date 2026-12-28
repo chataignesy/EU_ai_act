@@ -94,6 +94,19 @@ Three **Convergence Bridges** ensure one unified control satisfies both overlays
 - **Instant (offline):** Double-click [`index.html`](./index.html) or [`assessor.html`](./assessor.html) directly in Windows Explorer (uses context-aware offline guided fallback).
 - **After editing JSON:** Run `.\scripts\sync_data.ps1` to keep `data/mrm_v1_to_v2_diff.js` in sync.
 
+## Running Tests
+
+No live LLM calls or external packages are required:
+
+```powershell
+node --test tests/assessor.test.js
+python -m unittest discover -s tests -v
+```
+
+## License
+
+Licensed under the [MIT License](./LICENSE).
+
 ## 4-Step Roadmap
 
 - [x] **Step 1 — Benchmarked v1.0 → v2.0 Redline Pack**
