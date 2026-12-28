@@ -1204,6 +1204,18 @@
     };
   }
 
+  function getKeyStorageName(provider) {
+    if (provider === 'gemini_api' || provider === 'openai_api') {
+      return `mrm_assessor_api_key_${provider}`;
+    }
+    return '';
+  }
+
+  function resolveClientApiKey(apiKeys, provider) {
+    if (!apiKeys || (provider !== 'gemini_api' && provider !== 'openai_api')) return '';
+    return String(apiKeys[provider] || '').trim();
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       GATES,
@@ -1212,6 +1224,8 @@
       isDataVettingOrCodingContext,
       applyFollowUpSelection,
       parseMaterialityPercentage,
+      getKeyStorageName,
+      resolveClientApiKey,
       extractSignals,
       getRelevantGates,
       buildPlainEnglishQuestions,
@@ -1239,8 +1253,8 @@
     data: null,
     proxyConfig: { available: false, defaultBackend: null, backends: { agy_cli: false, claude_cli: false, gemini_api: false, openai_api: false } },
     selectedBackend: 'offline', // agy_cli | claude_cli | gemini_api | openai_api | offline
-    apiModel: DEFAULT_MODELS.gemini_api,
-    apiKey: '',
+    apiModels: { gemini_api: DEFAULT_MODELS.gemini_api, openai_api: DEFAULT_MODELS.openai_api },
+    apiKeys: { gemini_api: '', openai_api: '' },
     connOpen: false,
 
     draftInput: '',
@@ -1299,7 +1313,7 @@
       return state.proxyConfig.available && Boolean(state.proxyConfig.backends[state.selectedBackend]);
     }
     if (state.selectedBackend === 'gemini_api' || state.selectedBackend === 'openai_api') {
-      return Boolean(state.apiKey.trim()) || (state.proxyConfig.available && Boolean(state.proxyConfig.backends[state.selectedBackend]));
+      return Boolean(resolveClientApiKey(state.apiKeys, state.selectedBackend)) || (state.proxyConfig.available && Boolean(state.proxyConfig.backends[state.selectedBackend]));
     }
     return false;
   }
@@ -1374,14 +1388,16 @@
 
     try {
       let contentText = '';
-      if (state.proxyConfig.available && (state.selectedBackend === 'agy_cli' || state.selectedBackend === 'claude_cli' || state.proxyConfig.backends[state.selectedBackend] || state.apiKey.trim())) {
+      const activeKey = resolveClientApiKey(state.apiKeys, state.selectedBackend);
+      const activeModel = state.apiModels[state.selectedBackend] || DEFAULT_MODELS[state.selectedBackend] || '';
+      if (state.proxyConfig.available && (state.selectedBackend === 'agy_cli' || state.selectedBackend === 'claude_cli' || state.proxyConfig.backends[state.selectedBackend] || activeKey)) {
         const res = await fetch('/api/interview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             backend: state.selectedBackend,
-            model: state.apiModel,
-            apiKey: state.apiKey || undefined,
+            model: activeModel,
+            apiKey: activeKey || undefined,
             messages: state.llmHistory
           })
         });
@@ -1390,15 +1406,18 @@
         contentText = data.content;
       } else if (state.selectedBackend === 'gemini_api') {
         const systemPrompt = getSystemPrompt(state.data);
-        const model = encodeURIComponent(state.apiModel || DEFAULT_MODELS.gemini_api);
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(state.apiKey.trim())}`;
+        const model = encodeURIComponent(activeModel || DEFAULT_MODELS.gemini_api);
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
         const contents = state.llmHistory.map((m) => ({
           role: m.role === 'assistant' ? 'model' : 'user',
           parts: [{ text: m.content }]
         }));
         const res = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': activeKey
+          },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents,
@@ -1412,9 +1431,9 @@
         const systemPrompt = getSystemPrompt(state.data);
         const res = await fetch('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.apiKey.trim()}` },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${activeKey}` },
           body: JSON.stringify({
-            model: state.apiModel || DEFAULT_MODELS.openai_api,
+            model: activeModel || DEFAULT_MODELS.openai_api,
             messages: [{ role: 'system', content: systemPrompt }, ...state.llmHistory],
             response_format: { type: 'json_object' },
             temperature: 0.1
@@ -1576,8 +1595,8 @@
         </div>
         ${showKeyFields ? `
           <div class="api-config-bar" style="margin-top:10px;">
-            <input type="text" id="api-model" class="select-input mono" value="${esc(state.apiModel)}" placeholder="Model ID" style="width:170px;" />
-            <input type="password" id="api-key" class="select-input" value="${esc(state.apiKey)}" placeholder="${b[state.selectedBackend] ? 'Using .env key (optional override)' : 'Paste API key (sessionStorage only)'}" style="min-width:220px;flex:1;" />
+            <input type="text" id="api-model" class="select-input mono" value="${esc(state.apiModels[state.selectedBackend] || DEFAULT_MODELS[state.selectedBackend] || '')}" placeholder="Model ID" style="width:170px;" />
+            <input type="password" id="api-key" class="select-input" value="${esc(state.apiKeys[state.selectedBackend] || '')}" placeholder="${b[state.selectedBackend] ? 'Using .env key (optional override)' : 'Paste API key (sessionStorage only)'}" style="min-width:220px;flex:1;" />
           </div>
         ` : ''}
       </div>
@@ -1984,21 +2003,28 @@
     rootEl.querySelectorAll('[data-backend]').forEach((inp) => {
       inp.addEventListener('change', () => {
         state.selectedBackend = inp.value;
-        if (inp.value === 'gemini_api') state.apiModel = DEFAULT_MODELS.gemini_api;
-        if (inp.value === 'openai_api') state.apiModel = DEFAULT_MODELS.openai_api;
         state.error = '';
         render();
       });
     });
 
     const apiModel = rootEl.querySelector('#api-model');
-    if (apiModel) apiModel.addEventListener('input', (e) => { state.apiModel = e.target.value; });
+    if (apiModel) {
+      apiModel.addEventListener('input', (e) => {
+        if (state.selectedBackend === 'gemini_api' || state.selectedBackend === 'openai_api') {
+          state.apiModels[state.selectedBackend] = e.target.value;
+        }
+      });
+    }
 
     const apiKey = rootEl.querySelector('#api-key');
     if (apiKey) {
       apiKey.addEventListener('input', (e) => {
-        state.apiKey = e.target.value;
-        try { sessionStorage.setItem('mrm_assessor_api_key', state.apiKey); } catch (_err) {}
+        const provider = state.selectedBackend;
+        if (provider === 'gemini_api' || provider === 'openai_api') {
+          state.apiKeys[provider] = e.target.value;
+          try { sessionStorage.setItem(getKeyStorageName(provider), state.apiKeys[provider]); } catch (_err) {}
+        }
       });
     }
 
@@ -2134,7 +2160,8 @@
           backends: cfg.backends || { agy_cli: false, claude_cli: false, gemini_api: false, openai_api: false }
         };
         if (cfg.defaultBackend) state.selectedBackend = cfg.defaultBackend;
-        else if (state.apiKey.trim()) state.selectedBackend = 'gemini_api';
+        else if (resolveClientApiKey(state.apiKeys, 'gemini_api')) state.selectedBackend = 'gemini_api';
+        else if (resolveClientApiKey(state.apiKeys, 'openai_api')) state.selectedBackend = 'openai_api';
       }
     } catch (_err) {
       // Static server / offline
@@ -2154,7 +2181,10 @@
 
   async function init() {
     try {
-      try { state.apiKey = sessionStorage.getItem('mrm_assessor_api_key') || ''; } catch (_err) {}
+      try {
+        state.apiKeys.gemini_api = sessionStorage.getItem(getKeyStorageName('gemini_api')) || '';
+        state.apiKeys.openai_api = sessionStorage.getItem(getKeyStorageName('openai_api')) || '';
+      } catch (_err) {}
       state.data = await loadData();
       initEmptyAnswers();
       await detectProxy();

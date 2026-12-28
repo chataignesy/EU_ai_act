@@ -215,6 +215,34 @@ class ServerSecurityAllowlistTest(unittest.TestCase):
         self.assertNotEqual(pathlib.Path(captured["cwd"]).resolve(), server.ROOT_DIR.resolve())
         self.assertEqual(captured["cwd_contents"], [])
 
+    def test_gemini_api_sends_key_in_header_not_url(self) -> None:
+        captured: dict = {}
+
+        class FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps({
+                    "candidates": [{"content": {"parts": [{"text": '{"status":"ready","gates":{}}'}]}}]
+                }).encode("utf-8")
+
+        def fake_urlopen(req, timeout=60):
+            captured["url"] = req.full_url
+            captured["headers"] = {k.lower(): v for k, v in req.header_items()}
+            return FakeResp()
+
+        with mock.patch.object(server.urllib.request, "urlopen", side_effect=fake_urlopen):
+            out = server.call_gemini_api("GEM_TEST_SECRET", "gemini-2.5-flash", "SYS", [{"role": "user", "content": "hi"}])
+
+        self.assertIn("ready", out)
+        self.assertNotIn("key=", captured["url"])
+        self.assertNotIn("GEM_TEST_SECRET", captured["url"])
+        self.assertEqual(captured["headers"].get("x-goog-api-key"), "GEM_TEST_SECRET")
+
 
 if __name__ == "__main__":
     unittest.main()

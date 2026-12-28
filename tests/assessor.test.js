@@ -294,3 +294,13 @@ test('B4: CV screening tool is outside scope and non-5(b) labels never say Minim
   assert.doesNotMatch(g7.aiActTier, /LIMITED RISK/i);
   assert.match(g7.aiActTier, /Not High-Risk under Annex III 5\(b\)/i);
 });
+
+test('B5: API keys are isolated per provider', () => {
+  assert.equal(typeof assessor.getKeyStorageName, 'function');
+  assert.equal(typeof assessor.resolveClientApiKey, 'function');
+  assert.notEqual(assessor.getKeyStorageName('gemini_api'), assessor.getKeyStorageName('openai_api'));
+  const keys = { gemini_api: 'GEM_KEY', openai_api: '' };
+  assert.equal(assessor.resolveClientApiKey(keys, 'gemini_api'), 'GEM_KEY');
+  assert.equal(assessor.resolveClientApiKey(keys, 'openai_api'), '');
+  assert.equal(assessor.resolveClientApiKey(keys, 'claude_cli'), '');
+});

@@ -200,10 +200,7 @@ def resolve_api_key(backend: str, override_key: str | None) -> str:
 
 def call_gemini_api(api_key: str, model: str, system_prompt: str, messages: list[dict]) -> str:
     safe_model = urllib.parse.quote(model or DEFAULT_MODELS["gemini_api"], safe="-._")
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/{safe_model}:generateContent"
-        f"?key={urllib.parse.quote(api_key, safe='')}"
-    )
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{safe_model}:generateContent"
     contents = []
     for m in messages:
         role = "model" if m.get("role") == "assistant" else "user"
@@ -222,7 +219,10 @@ def call_gemini_api(api_key: str, model: str, system_prompt: str, messages: list
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=60) as resp:
