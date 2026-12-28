@@ -172,8 +172,65 @@
     return '';
   }
 
+  function hasCreditDecisionOrScoringSignal(text) {
+    return /\b(credit\s+scor(?:e|ing)(?:\s+of\s+(?:consumers?|retail|borrowers?|applicants?|natural\s+persons?))?|creditworthiness|loan\s+approvals?|approv(?:e|ing|ed)\s+(?:or\s+reject(?:ing)?\s+)?(?:personal|consumer|retail|mortgage)\s+loans?|approv(?:e|ing)\s*\/\s*reject(?:ing)?\s+(?:applicants?|borrowers?|loans?)|automated\s+credit\s+decisions?|underwriting\s+(?:decisions?|models?|scoring)|reject(?:ing)?\s+(?:applicants?|borrowers?))\b/i.test(String(text || ''));
+  }
+
   function isDataVettingOrCodingContext(text) {
-    return /\b(data\s+vetting|data\s+validation|data\s+quality|code\s+(?:review|generation|assistant)|claude\s+code|coding\s+agent|python\s+scripts?|etl|pipeline\s+checks?|unit\s+tests?)\b/i.test(String(text || ''));
+    const s = String(text || '');
+    if (hasCreditDecisionOrScoringSignal(s)) return false;
+    return /\b(data\s+vetting|data\s+validation|data\s+quality|code\s+(?:review|generation|assistant)|claude\s+code|coding\s+agent|python\s+scripts?|etl|pipeline\s+checks?|unit\s+tests?)\b/i.test(s);
+  }
+
+  const GATE_RISK_RANK = {
+    gate_2_prohibited: { no: 0, potential: 1, yes: 2 },
+    gate_3_natural_person_credit: { no: 0, corporate_only: 1, out_of_domain: 1, yes: 2 },
+    gate_4_fraud_derogation: { not_applicable: 0, non_material_support: 0, pure_fraud: 1, profiles_natural_persons: 2 },
+    gate_5_role: { vendor_as_is: 0, vendor_finetuned: 1, vendor_modified: 2, vendor_rebranded_repurposed: 2, in_house: 2 },
+    gate_7_autonomy_materiality: { low_support: 0, irb_or_medium: 1, automated_core: 2 },
+    gate_8_dora_hosting: { internal_low: 0, external_non_critical: 1, internal_critical: 1, external_critical: 2 }
+  };
+
+  function applyFollowUpSelection(currentAnswers, currentExtracted, maps, label) {
+    const nextAnswers = { ...currentAnswers };
+    const nextExtracted = { ...currentExtracted };
+    const conflicts = [];
+
+    Object.entries(maps || {}).forEach(([k, val]) => {
+      if (k === 'addFlags') {
+        const cur = Array.isArray(nextAnswers.gate_9_data_dynamic) ? nextAnswers.gate_9_data_dynamic.slice() : [];
+        val.forEach((f) => { if (!cur.includes(f)) cur.push(f); });
+        nextAnswers.gate_9_data_dynamic = cur;
+      } else if (k === 'gate_9_clear_pii') {
+        nextAnswers.gate_9_data_dynamic = (nextAnswers.gate_9_data_dynamic || []).filter((f) => f !== 'confidential_external_api');
+      } else {
+        const curVal = nextAnswers[k];
+        const ranks = GATE_RISK_RANK[k];
+        const wouldDowngrade = (
+          ranks &&
+          curVal !== null &&
+          curVal !== undefined &&
+          val !== null &&
+          val !== undefined &&
+          Object.prototype.hasOwnProperty.call(ranks, curVal) &&
+          Object.prototype.hasOwnProperty.call(ranks, val) &&
+          ranks[val] < ranks[curVal]
+        );
+        if (wouldDowngrade) {
+          conflicts.push({
+            gateId: k,
+            currentValue: curVal,
+            proposedValue: val,
+            reason: `Follow-up answer "${label}" proposes "${val}", which would lower risk from detected "${curVal}". Review and override manually if confirmed.`
+          });
+        } else {
+          nextAnswers[k] = val;
+          nextExtracted[k] = { value: val, inferred: false, evidence: [`Confirmed: "${label}"`] };
+        }
+      }
+    });
+
+    return { answers: nextAnswers, extracted: nextExtracted, conflicts };
   }
 
   function extractSignals(rawText) {
@@ -225,7 +282,7 @@
     // Gate 3: Natural persons & creditworthiness
     const negCredit = /\b(does\s+not\s+(?:score|perform\s+creditworthiness|evaluate\s+creditworthiness)|no\s+credit\s+scoring|not\s+for\s+creditworthiness|standalone\s+.*fraud)\b/i.test(t);
     const corpOnly = /\b(corporate[- ]only|legal\s+entit(?:y|ies)\s+only|wholesale\s+only|large\s+corporates?\s+only|no\s+natural\s+persons?|sovereigns?|banks\s+portfolio)\b/i.test(t);
-    const retailCredit = /\b(retail\s+mortgage|mortgage\s+applicants?|consumer\s+loans?|consumers?\s+and\s+retail|retail\s+credit|sole\s+proprietors?|natural\s+persons?|creditworthiness|credit\s+scor(?:e|ing)|underwriting)\b/i.test(t);
+    const retailCredit = /\b(retail\s+mortgage|mortgage\s+applicants?|consumer\s+loans?|personal\s+loans?|loan\s+approvals?|approv(?:e|ing|ed)\s+(?:or\s+reject(?:ing)?\s+)?(?:personal|consumer|retail|mortgage)\s+loans?|approv(?:e|ing)\s*\/\s*reject(?:ing)?\s+(?:applicants?|borrowers?)|credit\s+scoring\s+of\s+consumers?|consumers?\s+and\s+retail|retail\s+credit|sole\s+proprietors?|natural\s+persons?|creditworthiness|credit\s+scor(?:e|ing)|underwriting|automated\s+credit\s+decisions?)\b/i.test(t);
     if (isDevVetting && !retailCredit) {
       record('gate_3_natural_person_credit', 'no', ['Data-vetting / QA tool supports model development rather than scoring retail borrowers directly']);
     } else if (corpOnly) {
@@ -961,6 +1018,8 @@
       GATES,
       PRESETS,
       getSystemPrompt,
+      isDataVettingOrCodingContext,
+      applyFollowUpSelection,
       extractSignals,
       getRelevantGates,
       buildPlainEnglishQuestions,
@@ -1006,6 +1065,7 @@
     projectSummary: '',
     extracted: {},
     answers: {},
+    conflicts: [],
     gatesExpanded: false,
     showReport: false,
     checklistFilter: 'ALL',
@@ -1063,6 +1123,7 @@
     state.fallbackSelections = {};
     state.projectSummary = '';
     state.extracted = {};
+    state.conflicts = [];
     initEmptyAnswers();
     state.gatesExpanded = false;
     state.showReport = false;
@@ -1499,6 +1560,13 @@
       </div>
     ` : '';
 
+    const conflictsHtml = state.conflicts.length > 0 ? `
+      <div class="warn-box warn-warning" style="margin-top:10px;">
+        <div class="warn-title">Follow-up Answer Conflicts — Manual Review Required</div>
+        <div class="warn-detail">${state.conflicts.map((c) => esc(c.reason)).join(' ')}</div>
+      </div>
+    ` : '';
+
     return `
       <div class="gate-summary-bar">
         <div class="gate-summary-head">
@@ -1510,6 +1578,7 @@
             ${showExpanded ? 'Hide 9 Gates' : 'Inspect / Override 9 Gates'}
           </button>
         </div>
+        ${conflictsHtml}
         <div class="signal-strip" style="margin:8px 0 0;">${chips}</div>
         ${expandedHtml}
       </div>
@@ -1795,29 +1864,25 @@
           return;
         }
         state.error = '';
+        let allConflicts = [];
         state.fallbackQuestions.forEach((q) => {
           const picked = q.options.find((o) => o.id === state.fallbackSelections[q.id]);
           if (!picked) return;
-          Object.entries(picked.maps).forEach(([k, val]) => {
-            if (k === 'addFlags') {
-              const cur = Array.isArray(state.answers.gate_9_data_dynamic) ? state.answers.gate_9_data_dynamic.slice() : [];
-              val.forEach((f) => { if (!cur.includes(f)) cur.push(f); });
-              state.answers.gate_9_data_dynamic = cur;
-            } else if (k === 'gate_9_clear_pii') {
-              state.answers.gate_9_data_dynamic = (state.answers.gate_9_data_dynamic || []).filter((f) => f !== 'confidential_external_api');
-            } else {
-              state.answers[k] = val;
-              state.extracted[k] = { value: val, inferred: false, evidence: [`Confirmed: "${picked.label}"`] };
-            }
-          });
+          const applied = applyFollowUpSelection(state.answers, state.extracted, picked.maps, picked.label);
+          state.answers = applied.answers;
+          state.extracted = applied.extracted;
+          allConflicts = allConflicts.concat(applied.conflicts);
         });
+        state.conflicts = allConflicts;
         state.fallbackQuestions = [];
         const missing = getMissingRelevantGates(state.answers);
-        state.projectSummary = missing.length > 0
-          ? `Clarified offline with ${missing.length} unanswered gate(s) marked UNDETERMINED.`
-          : 'Clarified offline and mapped across all relevant gates.';
+        state.projectSummary = allConflicts.length > 0
+          ? `Clarified offline with ${allConflicts.length} conflict(s) preserved at higher risk for review.`
+          : missing.length > 0
+            ? `Clarified offline with ${missing.length} unanswered gate(s) marked UNDETERMINED.`
+            : 'Clarified offline and mapped across all relevant gates.';
         state.showReport = true;
-        state.gatesExpanded = missing.length > 0;
+        state.gatesExpanded = missing.length > 0 || allConflicts.length > 0;
         render();
         const el = document.getElementById('step-3-report');
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });

@@ -133,3 +133,50 @@ test('A3: parseLlmJson flags missing relevant gates on empty ready payload', () 
   assert.equal(parsed.ok, true);
   assert.ok(Array.isArray(parsed.payload.missingGates) && parsed.payload.missingGates.length > 0);
 });
+
+test('A4: consumer credit scoring with data quality checks is High-Risk, not vetting', () => {
+  const text = 'XGBoost credit scoring of consumers for loan approval, automated credit decisions, with data quality checks. Built in-house, hosted internally.';
+  assert.equal(typeof assessor.isDataVettingOrCodingContext, 'function');
+  assert.equal(assessor.isDataVettingOrCodingContext(text), false);
+  const sig = assessor.extractSignals(text);
+  assert.equal(sig.gate_3_natural_person_credit.value, 'yes');
+  const answers = {};
+  for (const g of assessor.GATES) {
+    answers[g.id] = sig[g.id] ? sig[g.id].value : (g.type === 'multi' ? [] : null);
+  }
+  const v = assessor.evaluateUseCase(answers, mrmData);
+  assert.equal(v.aiActLevel, 'HIGH');
+});
+
+test('A4: XGBoost approving personal loans with data validation pipeline is never Minimal Risk', () => {
+  const text = 'XGBoost model approving personal loans; includes data validation pipeline.';
+  assert.equal(assessor.isDataVettingOrCodingContext(text), false);
+  const sig = assessor.extractSignals(text);
+  assert.notEqual(sig.gate_3_natural_person_credit.value, 'no');
+  const answers = {};
+  for (const g of assessor.GATES) {
+    answers[g.id] = sig[g.id] ? sig[g.id].value : (g.type === 'multi' ? [] : null);
+  }
+  const v = assessor.evaluateUseCase(answers, mrmData);
+  assert.ok(v.aiActLevel === 'HIGH' || v.aiActLevel === 'UNDETERMINED');
+});
+
+test('A4: Claude Code via AWS Bedrock AIRB data vetting still follows vetting path', () => {
+  const text = 'use claude code through aws bedrock to do the data vetting for RRE AIRB model';
+  assert.equal(assessor.isDataVettingOrCodingContext(text), true);
+  const sig = assessor.extractSignals(text);
+  assert.equal(sig.gate_3_natural_person_credit.value, 'no');
+  assert.equal(sig.gate_4_fraud_derogation.value, 'non_material_support');
+});
+
+test('A4: follow-up selection does not silently downgrade detected higher-risk gate', () => {
+  assert.equal(typeof assessor.applyFollowUpSelection, 'function');
+  const current = { gate_3_natural_person_credit: 'yes' };
+  const extracted = { gate_3_natural_person_credit: { value: 'yes', inferred: true, evidence: ['Detected retail loan approval'] } };
+  const res = assessor.applyFollowUpSelection(current, extracted, { gate_3_natural_person_credit: 'no' }, 'Human QA only');
+  assert.equal(res.answers.gate_3_natural_person_credit, 'yes');
+  assert.equal(res.conflicts.length, 1);
+  assert.equal(res.conflicts[0].gateId, 'gate_3_natural_person_credit');
+  assert.equal(res.conflicts[0].currentValue, 'yes');
+  assert.equal(res.conflicts[0].proposedValue, 'no');
+});
