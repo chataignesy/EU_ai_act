@@ -368,12 +368,15 @@
 
     // Gate 3: Natural persons & creditworthiness
     const negCredit = /\b(does\s+not\s+(?:score|perform\s+creditworthiness|evaluate\s+creditworthiness)|no\s+credit\s+scoring|not\s+for\s+creditworthiness|standalone\s+.*fraud)\b/i.test(t);
-    const corpOnly = /\b(corporate[- ]only|legal\s+entit(?:y|ies)\s+only|wholesale\s+only|large\s+corporates?\s+only|no\s+natural\s+persons?|sovereigns?|banks\s+portfolio)\b/i.test(t);
-    const retailCredit = /\b(retail\s+mortgage|mortgage\s+applicants?|consumer\s+loans?|personal\s+loans?|loan\s+approvals?|approv(?:e|ing|ed)\s+(?:or\s+reject(?:ing)?\s+)?(?:personal|consumer|retail|mortgage)\s+loans?|approv(?:e|ing)\s*\/\s*reject(?:ing)?\s+(?:applicants?|borrowers?)|credit\s+scoring\s+of\s+consumers?|consumers?\s+and\s+retail|retail\s+credit|sole\s+proprietors?|natural\s+persons?|creditworthiness|credit\s+scor(?:e|ing)|underwriting|automated\s+credit\s+decisions?)\b/i.test(t);
+    const naturalPersonSignal = /\b(retail|consumers?|personal\s+loans?|mortgage\s+applicants?|retail\s+mortgage|sole\s+proprietors?|natural\s+persons?|individual\s+(?:borrowers?|applicants?|customers?)|households?)\b/i.test(t);
+    const corpOnlyExplicit = /\b(corporate[- ]only|legal\s+entit(?:y|ies)\s+only|wholesale\s+only|large\s+corporates?\s+only|no\s+natural\s+persons?)\b/i.test(t);
+    const corpSignal = /\b(corporates?|large\s+corporates?|legal\s+entit(?:y|ies)|wholesale|sovereigns?|banks?\s+portfolio|institutional\s+borrowers?)\b/i.test(t);
+    const creditConcept = /\b(creditworthiness|credit\s+scor(?:e|ing)|underwriting|loan\s+approvals?|approv(?:e|ing|ed)\s+(?:or\s+reject(?:ing)?\s+)?(?:personal|consumer|retail|mortgage)\s+loans?|approv(?:e|ing)\s*\/\s*reject(?:ing)?\s+(?:applicants?|borrowers?)|automated\s+credit\s+decisions?)\b/i.test(t);
+    const retailCredit = (naturalPersonSignal && creditConcept) || /\b(retail\s+mortgage|mortgage\s+applicants?|consumer\s+loans?|personal\s+loans?|sole\s+proprietors?)\b/i.test(t);
     if (isDevVetting && !retailCredit) {
       record('gate_3_natural_person_credit', 'no', ['Data-vetting / QA tool supports model development rather than scoring retail borrowers directly']);
-    } else if (corpOnly) {
-      record('gate_3_natural_person_credit', 'corporate_only', ['Detected corporate / legal-entities-only scope']);
+    } else if (corpOnlyExplicit || (corpSignal && !naturalPersonSignal)) {
+      record('gate_3_natural_person_credit', 'corporate_only', ['Detected corporate / wholesale / legal-entity scope (no natural persons)']);
     } else if (negCredit) {
       record('gate_3_natural_person_credit', 'no', ['Explicitly excludes creditworthiness / credit scoring']);
     } else if (retailCredit) {

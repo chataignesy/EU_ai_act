@@ -255,3 +255,14 @@ test('B2: negated fine-tuning and modification phrases stay vendor_as_is', () =>
     assert.equal(sig.gate_5_role.value, 'vendor_as_is', `Failed for: "${text}"`);
   }
 });
+
+test('B3: corporate creditworthiness is corporate_only; bare creditworthiness is null', () => {
+  const corp = assessor.extractSignals('ML model scoring creditworthiness of large corporates');
+  assert.equal(corp.gate_3_natural_person_credit.value, 'corporate_only');
+
+  const ambig = assessor.extractSignals('ML model evaluating creditworthiness');
+  assert.equal(ambig.gate_3_natural_person_credit.value, null);
+
+  const retail = assessor.extractSignals('ML model evaluating creditworthiness of retail consumers');
+  assert.equal(retail.gate_3_natural_person_credit.value, 'yes');
+});
