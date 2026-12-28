@@ -383,3 +383,24 @@ test('C5: Art. 25 role-flip scoped to High-Risk and fine-tuning requires Art. 3(
   assert.match(g6Md, /Arts\.\s*3\(23\)\s*and\s*43\(4\)/i);
   assert.match(g6Md, /may trigger/i);
 });
+
+test('C6: Art. 50 scoped by role (deployer GenAI gets AIR-26 Design banner, provider/synthetic gets AIR-19 Law)', () => {
+  const g7 = assessor.evaluateUseCase(g7Complete(), mrmData);
+  assert.ok(g7.triggeredReqIds.includes('AIR-26'));
+  assert.ok(!g7.triggeredReqIds.includes('AIR-19'));
+  assert.ok(g7.warnings.some((w) => /obviousness exception/i.test(w.title) || /obviousness exception/i.test(w.detail)));
+
+  const inHouseChat = assessor.evaluateUseCase({
+    ...g7Complete(),
+    gate_5_role: 'in_house',
+    gate_8_dora_hosting: 'internal_critical',
+    gate_9_data_dynamic: []
+  }, mrmData);
+  assert.ok(inHouseChat.triggeredReqIds.includes('AIR-19'));
+
+  const syntheticDeployer = assessor.evaluateUseCase({
+    ...g7Complete(),
+    gate_6_interaction_gpai: 'synthetic_content'
+  }, mrmData);
+  assert.ok(syntheticDeployer.triggeredReqIds.includes('AIR-19'));
+});

@@ -45,7 +45,7 @@ Inherent risk is **High** (Tier 1).
 **Profile.** An internal Retrieval-Augmented Generation (RAG) assistant querying CRR, EBA Guidelines, ECB Guide to Internal Models, and internal credit MRM policies to help risk modellers draft gap analyses and documentation. Backed by a commercial external LLM API.
 - **Direct RWEA:** **0%** *(does not score customers or feed capital/ECL directly)*.
 - **Tier (`§7.2.3–7.2.4`):** **Tier 2** *(Low direct RWEA materiality, raised by `§7.2.3` external foundation-model dependency + non-statistical GenAI complexity).*
-- **EU AI Act:** **LOWER (Minimal / Limited Risk)** — Internal decision-support tool; not Annex III 5(b). Bank = **Deployer**; upstream vendor = **GPAI Provider** (`Arts. 51–55`). **All applicable rules are live today** (`Art. 4` literacy, `Art. 50` AI disclosure — no Dec 2027 grace period).
+- **EU AI Act:** **Not High-Risk under Annex III 5(b)** — Internal decision-support tool; other Annex III areas not assessed. Bank = **Deployer**; upstream vendor = **GPAI Provider** (`Arts. 51–55`). **Applicable rules are live today** (`Art. 4` literacy measures; `Art. 50(1)` is a **provider** duty subject to the obviousness exception — internal disclosure banner tracked as Bank standard `AIR-26`).
 - **DORA:** **HIGH** — External LLM API / hyperscaler concentration, risk of confidential supervisory/OSI document leakage, and silent upstream model updates.
 
 ### Appendix E.2 GenAI / RAG Evaluation Results (Initial Validation)
@@ -66,8 +66,8 @@ Inherent risk is **Medium** (Tier 2).
 | 2. Open findings | Adequate | One Medium finding (stale pre-Omnibus PDF in vector store) |
 | 3. Monitoring | Strong | Latency & token logs green |
 | 4. Data quality | Adequate | Corpus metadata tagging incomplete for amendment dates |
-| 5. Use and overrides | Strong | Mandatory human modeller sign-off; Art. 50 banner active |
-| **6. AI Act & fairness *(new)*** | Strong | Art. 5 clear; Art. 4 & 50 live; non-High-Risk rationale logged |
+| 5. Use and overrides | Strong | Mandatory human modeller sign-off; Bank-standard internal AI banner (`AIR-26`) active |
+| **6. AI Act & fairness *(new)*** | Strong | Art. 5 clear; Art. 4 live; Art. 50(1) provider/obviousness exception noted (`AIR-26`); non-5(b) rationale logged |
 | **7. ICT & DORA *(new)*** | **Weak** | **Master API contract lacks DORA Art. 30(3) exit plan & Bank-standard (`DOR-10`) non-training clause** |
 
 - **Result:** Under a pure EU AI Act checklist, this assistant looks **low risk**. Under v2.0, **Dimension 7 (DORA)** is **Weak** → **High residual risk** (and **`KRI-17` turns Red**!).

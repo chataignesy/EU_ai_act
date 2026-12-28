@@ -1117,9 +1117,24 @@
       ruleTrace.push('Gate 5: Unanswered — value-chain role cannot be determined.');
     }
 
-    if (gpaiAns === 'direct_interaction_gpai' || gpaiAns === 'direct_interaction_only' || gpaiAns === 'synthetic_content' || scope === 'genai_rag') {
+    const isProviderRole = roleAns === 'in_house' || art25Flip;
+    const hasDirectInteraction = gpaiAns === 'direct_interaction_gpai' || gpaiAns === 'direct_interaction_only' || scope === 'genai_rag';
+    if (gpaiAns === 'synthetic_content' || (isProviderRole && hasDirectInteraction)) {
       addUnique(reqIds, ['AIR-19']);
-      addUnique(liveToday, ['AIA Art. 50 AI interaction disclosure / synthetic marking (live 2 Aug 2026)']);
+      addUnique(liveToday, [
+        isProviderRole
+          ? 'AIA Art. 50(1)/(2) Provider transparency duties (interaction notice unless obvious; synthetic marking — live 2 Aug 2026)'
+          : 'AIA Art. 50(4) Deployer check for deepfakes / AI-generated public-interest text (editorial-review exception applies — live 2 Aug 2026)'
+      ]);
+    } else if (hasDirectInteraction && roleAns === 'vendor_as_is') {
+      addUnique(reqIds, ['AIR-26']);
+      addUnique(liveToday, ['Bank-standard internal AI disclosure banner [AIR-26] (note: Art. 50(1) is a Provider duty subject to obviousness exception; verify C/2026/6005)']);
+      warnings.push({
+        severity: 'info',
+        title: 'Art. 50(1) Provider Duty & Internal-Staff Obviousness Exception',
+        detail: 'Article 50(1) places direct-interaction disclosure on Providers (not Deployers) and carves out contexts where AI use is obvious to a reasonably well-informed, observant and circumspect natural person. As a Bank standard (AIR-26, Design), internal staff-facing tools still carry a banner. [TO VERIFY: confirm exact internal-staff assistant examples in Commission Guidelines C/2026/6005.]',
+        citation: 'AIA Art. 50(1) · C/2026/6005 · [AIR-26]'
+      });
     }
     if (gpaiAns === 'direct_interaction_gpai' || scope === 'genai_rag') {
       addUnique(reqIds, ['AIR-15']);
