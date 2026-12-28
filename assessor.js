@@ -399,7 +399,8 @@
     }
 
     // Gate 5: Value-chain role
-    const vendorMod = /\b(fine[- ]tun\w*|rebrand\w*|repurpos\w*|substantially\s+modif\w*|expand\w*\s+(?:its\s+)?intended\s+purpose)\b/i.test(tRole) &&
+    const tMod = tRole.replace(/\b(?:no\s+plans?\s+to|will\s+not|won't|do\s+not|don't|does\s+not|doesn't|never|without|no|not)(?:\s+\w+){0,2}\s+(?:fine[- ]tun\w*|rebrand\w*|repurpos\w*|substantially\s+modif\w*|expand\w*\s+(?:its\s+)?intended\s+purpose)(?:\s+(?:or|and|nor)\s+(?:fine[- ]tun\w*|rebrand\w*|repurpos\w*|substantially\s+modif\w*|expand\w*\s+(?:its\s+)?intended\s+purpose))*/gi, ' ');
+    const vendorMod = /\b(fine[- ]tun\w*|rebrand\w*|repurpos\w*|substantially\s+modif\w*|expand\w*\s+(?:its\s+)?intended\s+purpose)\b/i.test(tMod) &&
       /\b(vendor|third[- ]party|saas|purchased|bought|off[- ]the[- ]shelf|bedrock|claude|openai)\b/i.test(tRole);
     const vendorAsIs = /\b(vendor|third[- ]party|saas|commercial\s+llm\s+api|external\s+.*api|gpai\s+provider|off[- ]the[- ]shelf|purchased|aws\s+bedrock|bedrock|claude\s+code|azure\s+openai|vertex\s+ai)\b/i.test(tRole);
     const inHouse = /\b(in[- ]house|built\s+(?:and\s+hosted\s+)?internally|developed\s+internally)\b/i.test(tRole);

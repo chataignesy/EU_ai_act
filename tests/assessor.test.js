@@ -242,3 +242,16 @@ test('B1: numeric percentage parsing for RWEA/ECL materiality', () => {
   assert.equal(assessor.extractSignals('0.5% RWEA IRB model').gate_7_autonomy_materiality.value, 'irb_or_medium');
   assert.equal(assessor.extractSignals('2.8% RWEA automated credit decisions').gate_7_autonomy_materiality.value, 'automated_core');
 });
+
+test('B2: negated fine-tuning and modification phrases stay vendor_as_is', () => {
+  const cases = [
+    'Vendor SaaS ML platform for consumer loans; we will not fine-tune it.',
+    'Vendor SaaS AI model used without fine-tuning on internal data.',
+    'Off-the-shelf vendor credit platform; no fine-tuning or repurposing.',
+    'Third-party SaaS model; we never fine-tune or rebrand it.'
+  ];
+  for (const text of cases) {
+    const sig = assessor.extractSignals(text);
+    assert.equal(sig.gate_5_role.value, 'vendor_as_is', `Failed for: "${text}"`);
+  }
+});
