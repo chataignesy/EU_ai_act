@@ -260,7 +260,7 @@
         </div>` : '';
 
       const emptyMsg = (!state.showBaseline && !state.showAiAct && !state.showDora)
-        ? '<p style="color:#64748B;font-size:12px;margin:0;">All layers toggled off.</p>'
+        ? '<p class="empty-msg">All layers toggled off.</p>'
         : '';
 
       const chips = st.touched_chapters.map((ch) =>
@@ -425,7 +425,7 @@
       </div>
 
       <div class="redline-grid">
-        ${cardsHtml || '<p style="color:#64748B;">No chapters match the current filter.</p>'}
+        ${cardsHtml || '<p class="empty-msg">No chapters match the current filter.</p>'}
       </div>
     `;
   }
@@ -583,7 +583,7 @@
               <thead>
                 <tr><th>ID</th><th>Indicator</th><th>Layer</th><th>Green</th><th>Amber</th><th>Red</th></tr>
               </thead>
-              <tbody>${kriRows || '<tr><td colspan="6" style="color:#64748B;">Enable Layer 1 or Layer 2 to view new KRIs.</td></tr>'}</tbody>
+              <tbody>${kriRows || '<tr><td colspan="6" class="text-muted">Enable Layer 1 or Layer 2 to view new KRIs.</td></tr>'}</tbody>
             </table>
           </div>
         </div>
@@ -600,7 +600,7 @@
               <thead>
                 <tr><th>Model</th><th>Property</th><th>Metric</th><th>Layer</th><th>Green</th><th>Amber</th><th>Red</th></tr>
               </thead>
-              <tbody>${testRows || '<tr><td colspan="7" style="color:#64748B;">Enable Layer 1 or Layer 2 to view new validation tests.</td></tr>'}</tbody>
+              <tbody>${testRows || '<tr><td colspan="7" class="text-muted">Enable Layer 1 or Layer 2 to view new validation tests.</td></tr>'}</tbody>
             </table>
           </div>
         </div>
@@ -760,10 +760,10 @@
         <td>${esc(r.requirement)}</td>
         <td><span class="badge ${r.type === 'Law' ? 'badge-law' : 'badge-design'}">${esc(r.type)}</span></td>
         <td>${esc(r.models)}</td>
-        <td class="mono" style="font-size:11.5px;">${esc(r.source)}</td>
-        <td class="mono" style="font-size:11.5px;">${esc(r.target_section)}</td>
+        <td class="meta-mono">${esc(r.source)}</td>
+        <td class="meta-mono">${esc(r.target_section)}</td>
         <td>${tagBadge(r.diff_tag)}</td>
-        <td>${r.bridge_id ? `<span class="badge badge-bridge">${esc(r.bridge_id)}</span>` : '<span style="color:#94A3B8;">&mdash;</span>'}</td>
+        <td>${r.bridge_id ? `<span class="badge badge-bridge">${esc(r.bridge_id)}</span>` : '<span class="dash-muted">&mdash;</span>'}</td>
       </tr>
     `).join('');
 
@@ -809,7 +809,7 @@
           <thead>
             <tr><th>ID</th><th>Layer</th><th>Requirement</th><th>Type</th><th>Models</th><th>Source</th><th>Target v1.0</th><th>Diff Tag</th><th>Bridge</th></tr>
           </thead>
-          <tbody>${rowsHtml || '<tr><td colspan="9" style="color:#64748B;">No requirements match current filters.</td></tr>'}</tbody>
+          <tbody>${rowsHtml || '<tr><td colspan="9" class="text-muted">No requirements match current filters.</td></tr>'}</tbody>
         </table>
       </div>
     `;
@@ -928,7 +928,7 @@
 
   function renderReqMiniList(reqIds) {
     const items = reqIds.map(getReqById).filter(Boolean);
-    if (!items.length) return '<p style="color:#64748B;font-size:12.5px;margin:0;">No linked delta requirement IDs.</p>';
+    if (!items.length) return '<p class="empty-msg">No linked delta requirement IDs.</p>';
     return items.map((r) => `
       <div class="drawer-req-item">
         <div class="drawer-req-head">
@@ -938,8 +938,8 @@
           <span class="badge ${r.type === 'Law' ? 'badge-law' : 'badge-design'}">${esc(r.type)}</span>
           ${r.bridge_id ? `<span class="badge badge-bridge">${esc(r.bridge_id)}</span>` : ''}
         </div>
-        <div style="font-size:12.5px;margin-bottom:4px;">${esc(r.requirement)}</div>
-        <div class="mono" style="font-size:11px;color:#64748B;">Source: ${esc(r.source)} &middot; v1.0: ${esc(r.target_section)}</div>
+        <div class="drawer-req-text">${esc(r.requirement)}</div>
+        <div class="drawer-req-meta">Source: ${esc(r.source)} &middot; v1.0: ${esc(r.target_section)}</div>
       </div>
     `).join('');
   }
@@ -970,7 +970,7 @@
       </div>
       <div>
         <h4 class="drawer-section-title">Touched Chapters &amp; Appendices</h4>
-        <div class="chip-row" style="border-top:none;padding-top:0;">
+        <div class="chip-row chip-row-flat">
           ${st.touched_chapters.map((ch) => `<button type="button" class="chip" data-open-chapter="${esc(ch)}">${esc(ch)}</button>`).join('')}
         </div>
       </div>
@@ -1007,7 +1007,7 @@
     if (!r) return;
     const br = r.bridge_id ? getBridgeById(r.bridge_id) : null;
     const html = `
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <div class="drawer-badge-row">
         ${layerBadge(r.layer)}
         ${tagBadge(r.diff_tag)}
         <span class="badge ${r.type === 'Law' ? 'badge-law' : 'badge-design'}">${esc(r.type)}</span>
@@ -1015,15 +1015,15 @@
       </div>
       <div class="layer-block ${r.layer === 'dora' ? 'layer-block-l2' : 'layer-block-l1'}">
         <div class="layer-block-title"><span>Requirement Statement</span></div>
-        <p style="font-size:13px;">${esc(r.requirement)}</p>
+        <p class="req-statement">${esc(r.requirement)}</p>
       </div>
-      <div class="profile-grid" style="grid-template-columns:1fr 1fr;margin-bottom:0;">
-        <div class="profile-box"><div class="profile-box-label">Source</div><div class="profile-box-val mono" style="font-size:12px;">${esc(r.source)}</div></div>
-        <div class="profile-box"><div class="profile-box-label">Target v1.0 Section</div><div class="profile-box-val mono" style="font-size:12px;">${esc(r.target_section)}</div></div>
+      <div class="profile-grid drawer-meta-grid">
+        <div class="profile-box"><div class="profile-box-label">Source</div><div class="profile-box-val meta-mono">${esc(r.source)}</div></div>
+        <div class="profile-box"><div class="profile-box-label">Target v1.0 Section</div><div class="profile-box-val meta-mono">${esc(r.target_section)}</div></div>
         <div class="profile-box"><div class="profile-box-label">Models</div><div class="profile-box-val">${esc(r.models)}</div></div>
         <div class="profile-box"><div class="profile-box-label">Institutions</div><div class="profile-box-val">${esc(r.inst)}</div></div>
       </div>
-      ${br ? `<div class="bridge-card active" style="cursor:default;"><div class="bridge-id">${esc(br.id)} &middot; ${esc(br.name)}</div><p style="margin-top:6px;">${esc(br.unified_control)}</p></div>` : ''}
+      ${br ? `<div class="bridge-card active" style="cursor:default;"><div class="bridge-id">${esc(br.id)} &middot; ${esc(br.name)}</div><p class="drawer-bridge-text">${esc(br.unified_control)}</p></div>` : ''}
     `;
     openDrawer(`Requirement · ${r.id}`, `${r.id} (${r.type})`, html);
   }
@@ -1037,13 +1037,13 @@
         <span>&harr;</span>
         <span class="hook-dora">${esc(br.dora_articles.join(', '))}</span>
       </div>
-      <div class="layer-block" style="background:var(--br-bg);border-left-color:var(--br-accent);color:var(--br-text);">
+      <div class="layer-block layer-block-bridge">
         <div class="layer-block-title"><span>Unified Bank Control</span></div>
-        <p style="font-size:13px;">${esc(br.unified_control)}</p>
+        <p class="req-statement">${esc(br.unified_control)}</p>
       </div>
       <div>
         <h4 class="drawer-section-title">Touched v1.0 Sections</h4>
-        <div class="mono" style="font-size:12.5px;">${esc(br.touched_sections.join(', '))}</div>
+        <div class="drawer-bridge-sections">${esc(br.touched_sections.join(', '))}</div>
       </div>
       <div>
         <h4 class="drawer-section-title">Linked Requirements (${br.req_ids.length})</h4>

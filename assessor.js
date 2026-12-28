@@ -2056,22 +2056,22 @@
     if (!r) return;
     const br = r.bridge_id ? getBridgeById(r.bridge_id) : null;
     const html = `
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <div class="drawer-badge-row">
         ${layerBadge(r.layer)} ${tagBadge(r.diff_tag)}
         <span class="badge ${r.type === 'Law' ? 'badge-law' : 'badge-design'}">${esc(r.type)}</span>
         ${r.bridge_id ? `<span class="badge badge-bridge">${esc(r.bridge_id)}</span>` : ''}
       </div>
       <div class="layer-block ${r.layer === 'dora' ? 'layer-block-l2' : 'layer-block-l1'}">
         <div class="layer-block-title"><span>Requirement Statement</span></div>
-        <p style="font-size:13px;">${esc(r.requirement)}</p>
+        <p class="req-statement">${esc(r.requirement)}</p>
       </div>
-      <div class="profile-grid" style="grid-template-columns:1fr 1fr;margin-bottom:0;">
-        <div class="profile-box"><div class="profile-box-label">Source</div><div class="profile-box-val mono" style="font-size:12px;">${esc(r.source)}</div></div>
-        <div class="profile-box"><div class="profile-box-label">Target v1.0 Section</div><div class="profile-box-val mono" style="font-size:12px;">${esc(r.target_section)}</div></div>
+      <div class="profile-grid drawer-meta-grid">
+        <div class="profile-box"><div class="profile-box-label">Source</div><div class="profile-box-val meta-mono">${esc(r.source)}</div></div>
+        <div class="profile-box"><div class="profile-box-label">Target v1.0 Section</div><div class="profile-box-val meta-mono">${esc(r.target_section)}</div></div>
         <div class="profile-box"><div class="profile-box-label">Models</div><div class="profile-box-val">${esc(r.models)}</div></div>
         <div class="profile-box"><div class="profile-box-label">Institutions</div><div class="profile-box-val">${esc(r.inst)}</div></div>
       </div>
-      ${br ? `<div class="bridge-card active" style="cursor:default;"><div class="bridge-id">${esc(br.id)} &middot; ${esc(br.name)}</div><p style="margin-top:6px;">${esc(br.unified_control)}</p></div>` : ''}
+      ${br ? `<div class="bridge-card active" style="cursor:default;"><div class="bridge-id">${esc(br.id)} &middot; ${esc(br.name)}</div><p class="drawer-bridge-text">${esc(br.unified_control)}</p></div>` : ''}
     `;
     openDrawer(`Requirement · ${r.id}`, `${r.id} (${r.type})`, html);
   }
@@ -2104,7 +2104,7 @@
     return `
       <div class="conn-popover no-print">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <strong style="font-size:12.5px;">Assistant Backend (No local LLM / Ollama)</strong>
+          <strong class="popover-title">Connection settings</strong>
           <button type="button" class="btn-ghost" id="btn-close-conn" style="padding:2px 6px;">Done</button>
         </div>
         <div class="conn-options">
@@ -2181,7 +2181,7 @@
             <div class="chat-role">MRM Intake Advisor</div>
             <div class="chat-bubble chat-loading">
               <span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>
-              <span style="margin-left:6px;color:#475569;font-size:12.5px;">Reviewing your project via ${esc(connLabel)}...</span>
+              <span class="loading-note">Reviewing your project via ${esc(connLabel)}...</span>
             </div>
           </div>
         ` : ''}
@@ -2365,7 +2365,7 @@
         <div class="gate-summary-head">
           <div>
             <strong>${missing.length > 0 ? `Incomplete Gate Mapping (${missing.length} unanswered)` : 'Gate Mapping Complete'}</strong>
-            ${state.projectSummary ? `<span style="color:#475569;margin-left:8px;font-size:12.5px;">${esc(state.projectSummary)}</span>` : ''}
+            ${state.projectSummary ? `<span class="summary-note">${esc(state.projectSummary)}</span>` : ''}
           </div>
           <button type="button" class="btn-secondary no-print" id="btn-toggle-gates-panel">
             ${showExpanded ? 'Hide 9 Gates' : 'Inspect / Override 9 Gates'}
@@ -2468,7 +2468,7 @@
             </details>
           `;
         }).join('')
-      : '<p style="color:#475569;font-size:13px;">No requirements match this filter.</p>';
+      : '<p class="empty-msg">No requirements match this filter.</p>';
 
     const youBadge = '<span class="you-badge">★ YOUR USE CASE</span>';
     const qMark = (q) => v.quadrant === q ? youBadge : '';
@@ -2482,7 +2482,7 @@
             <p>${esc(br.unified_control)}</p>
           </div>
         `).join('')
-      : '<p style="color:#475569;font-size:13px;margin:0;">No Convergence Bridges triggered for this use case.</p>';
+      : '<p class="empty-msg">No shared controls triggered for this use case.</p>';
 
     const krisHtml = v.triggeredKriIds.length
       ? state.data.new_kris.filter((k) => v.triggeredKriIds.includes(k.id)).map((k) => `
@@ -2494,7 +2494,7 @@
             <td><span class="rag-pill rag-red">${esc(k.red)}</span></td>
           </tr>
         `).join('')
-      : '<tr><td colspan="5" style="color:#475569;">No new v2.0 KRIs triggered.</td></tr>';
+      : '<tr><td colspan="5" class="text-muted">No new v2.0 KRIs triggered.</td></tr>';
 
     const testsSource = state.data.new_validation_tests.filter((t) => {
       if (v.triggeredTestTypes === 'none') return false;
@@ -2513,7 +2513,7 @@
             <td><span class="rag-pill rag-red">${esc(t.red)}</span></td>
           </tr>
         `).join('')
-      : '<tr><td colspan="6" style="color:#475569;">No AI/ML or GenAI Appendix E.2 tests triggered.</td></tr>';
+      : '<tr><td colspan="6" class="text-muted">No AI/ML or GenAI Appendix E.2 tests triggered.</td></tr>';
 
     const matrixInner = v.quadrant === 'BLOCKED'
       ? `<div class="warn-box warn-critical"><div class="warn-title">Blocked outside matrix — Article 5 Prohibited AI</div><div class="warn-detail">This use case cannot proceed under the EU AI Act.</div></div>`
@@ -2564,12 +2564,12 @@
         ${topActionsHtml}
 
         <div class="two-col report-deadlines">
-          <div class="list-box" style="border-left:3px solid #16A34A;background:#F0FDF4;">
-            <h4 style="color:#166534;">Live Today (No Grace Period)</h4>
+          <div class="list-box deadline-live">
+            <h4>Live Today (No Grace Period)</h4>
             <ul>${v.deadlines.liveToday.length ? v.deadlines.liveToday.map((d) => `<li>${esc(d)}</li>`).join('') : '<li>None triggered.</li>'}</ul>
           </div>
-          <div class="list-box" style="border-left:3px solid #2563EB;background:#EFF6FF;">
-            <h4 style="color:#1D4ED8;">Build Runway (Due 2 December 2027)</h4>
+          <div class="list-box deadline-2027">
+            <h4>Build Runway (Due 2 December 2027)</h4>
             <ul>${v.deadlines.dueDec2027.length ? v.deadlines.dueDec2027.map((d) => `<li>${esc(d)}</li>`).join('') : '<li>No Annex III High-Risk Dec 2027 items triggered.</li>'}</ul>
           </div>
         </div>
@@ -2580,7 +2580,7 @@
             <p class="panel-sub" style="margin:2px 0 0;">Each requirement appears once under its earliest stage. Click any ID pill to inspect source &amp; v1.0 clause.</p>
           </div>
           <div class="progress-wrap">
-            <span class="mono" style="font-size:12px;font-weight:700;">${checkedCount} / ${allReqs.length} (${pct}%)</span>
+            <span class="progress-label">${checkedCount} / ${allReqs.length} (${pct}%)</span>
             <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
           </div>
         </div>
@@ -2635,11 +2635,11 @@
             <div class="support-body">
               ${infoWarnings.length ? `<div class="warn-stack" style="margin-bottom:12px;">${renderWarningList(infoWarnings)}</div>` : ''}
               <ol>${v.ruleTrace.map((line) => `<li>${esc(line)}</li>`).join('')}</ol>
-              <div style="margin-top:10px;font-size:12px;color:#475569;">
-                <strong>Gate Provenance:</strong>
+              <div class="audit-prov">
+                <strong>Answer sources:</strong>
                 ${getRelevantGates(state.answers).map((gid) => {
                   const g = GATES.find((x) => x.id === gid);
-                  return g ? `<span class="mono" style="margin-right:8px;">G${g.number}=${esc(provLabel(state.gateProvenance[g.id]))}</span>` : '';
+                  return g ? `<span class="mono">Q${g.number} (G${g.number})=${esc(provLabel(state.gateProvenance[g.id]))}</span>` : '';
                 }).join('')}
               </div>
             </div>
