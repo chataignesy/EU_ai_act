@@ -1,6 +1,8 @@
+// @ts-check
 (function (root) {
   'use strict';
 
+  /** @type {PresetDefinition[]} */
   const PRESETS = [
     {
       id: 'preset_g6',
@@ -39,6 +41,7 @@
     }
   ];
 
+  /** @type {GateDefinition[]} */
   const GATES = [
     {
       id: 'gate_1_scope',
@@ -174,6 +177,7 @@
     }
   ];
 
+  /** @param {MrmDiffData | null | undefined} mrmData @returns {string} */
   function getSystemPrompt(mrmData) {
     if (mrmData && typeof mrmData.assessor_system_prompt === 'string' && mrmData.assessor_system_prompt.trim()) {
       return mrmData.assessor_system_prompt;
@@ -184,16 +188,19 @@
     return '';
   }
 
+  /** @param {string} text @returns {boolean} */
   function hasCreditDecisionOrScoringSignal(text) {
     return /\b(credit\s+scor(?:e|ing)(?:\s+of\s+(?:consumers?|retail|borrowers?|applicants?|natural\s+persons?))?|creditworthiness|loan\s+approvals?|approv(?:e|ing|ed)\s+(?:or\s+reject(?:ing)?\s+)?(?:personal|consumer|retail|mortgage)\s+loans?|approv(?:e|ing)\s*\/\s*reject(?:ing)?\s+(?:applicants?|borrowers?|loans?)|automated\s+credit\s+decisions?|underwriting\s+(?:decisions?|models?|scoring)|reject(?:ing)?\s+(?:applicants?|borrowers?))\b/i.test(String(text || ''));
   }
 
+  /** @param {string} text @returns {boolean} */
   function isDataVettingOrCodingContext(text) {
     const s = String(text || '');
     if (hasCreditDecisionOrScoringSignal(s)) return false;
     return /\b(data\s+vetting|data\s+validation|data\s+quality|code\s+(?:review|generation|assistant)|claude\s+code|coding\s+agent|python\s+scripts?|etl|pipeline\s+checks?|unit\s+tests?)\b/i.test(s);
   }
 
+  /** @type {Record<string, Record<string, number>>} */
   const GATE_RISK_RANK = {
     gate_2_prohibited: { no: 0, potential: 1, yes: 2 },
     gate_3_natural_person_credit: { no: 0, corporate_only: 1, out_of_domain: 1, yes: 2 },
@@ -203,20 +210,30 @@
     gate_8_dora_hosting: { internal_low: 0, external_non_critical: 1, internal_critical: 1, external_critical: 2 }
   };
 
+  /**
+   * @param {Partial<GateAnswers>} currentAnswers
+   * @param {ExtractedGates} currentExtracted
+   * @param {Record<string, any>} maps
+   * @param {string} label
+   * @returns {{ answers: GateAnswers, extracted: ExtractedGates, conflicts: FollowUpConflict[] }}
+   */
   function applyFollowUpSelection(currentAnswers, currentExtracted, maps, label) {
-    const nextAnswers = { ...currentAnswers };
+    const nextAnswers = /** @type {GateAnswers} */ ({ ...currentAnswers });
+    /** @type {ExtractedGates} */
     const nextExtracted = { ...currentExtracted };
+    /** @type {FollowUpConflict[]} */
     const conflicts = [];
 
     Object.entries(maps || {}).forEach(([k, val]) => {
       if (k === 'addFlags') {
         const cur = Array.isArray(nextAnswers.gate_9_data_dynamic) ? nextAnswers.gate_9_data_dynamic.slice() : [];
-        val.forEach((f) => { if (!cur.includes(f)) cur.push(f); });
+        val.forEach((/** @type {GateDataFlag} */ f) => { if (!cur.includes(f)) cur.push(f); });
         nextAnswers.gate_9_data_dynamic = cur;
       } else if (k === 'gate_9_clear_pii') {
         nextAnswers.gate_9_data_dynamic = (nextAnswers.gate_9_data_dynamic || []).filter((f) => f !== 'confidential_external_api');
       } else {
-        const curVal = nextAnswers[k];
+        const gid = /** @type {GateId} */ (k);
+        const curVal = /** @type {string | null | undefined} */ (nextAnswers[gid]);
         const ranks = GATE_RISK_RANK[k];
         const wouldDowngrade = (
           ranks &&
@@ -228,16 +245,16 @@
           Object.prototype.hasOwnProperty.call(ranks, val) &&
           ranks[val] < ranks[curVal]
         );
-        if (wouldDowngrade) {
+        if (wouldDowngrade && typeof curVal === 'string') {
           conflicts.push({
             gateId: k,
             currentValue: curVal,
-            proposedValue: val,
+            proposedValue: String(val),
             reason: `Follow-up answer "${label}" proposes "${val}", which would lower risk from detected "${curVal}". Review and override manually if confirmed.`
           });
         } else {
-          nextAnswers[k] = val;
-          nextExtracted[k] = { value: val, inferred: false, evidence: [`Confirmed: "${label}"`] };
+          /** @type {Record<string, any>} */ (nextAnswers)[k] = val;
+          nextExtracted[gid] = { value: val, inferred: false, evidence: [`Confirmed: "${label}"`] };
         }
       }
     });
@@ -256,10 +273,16 @@
     { label: 'cognitive behavioural manipulation', regex: /\bcognitive\s+behavio\w*\s+manipulation\b/ig }
   ];
 
+  /**
+   * @param {string} text
+   * @returns {{ value: GateProhibitedValue | null, matchedTerms: string[], negatedTerms: string[], generalDenial: boolean, evidence: string[] }}
+   */
   function detectProhibitedSignals(text) {
     const s = String(text || '');
     const generalDenial = /\bno\s+prohibited(?:\s+ai)?\s+practices?\b|\bclear\s+of\s+article\s*5\b|\bno\s+art(?:icle|\.)?\s*5\b/i.test(s);
+    /** @type {string[]} */
     const matchedTerms = [];
+    /** @type {string[]} */
     const negatedTerms = [];
 
     for (const term of PROHIBITED_TERMS) {
@@ -307,15 +330,21 @@
     return { value: null, matchedTerms, negatedTerms, generalDenial, evidence: [] };
   }
 
+  /**
+   * @param {string} text
+   * @returns {{ value: number, operator: string | null, band: GateMaterialityValue, rank: number, matched: string } | null}
+   */
   function parseMaterialityPercentage(text) {
     const s = String(text || '');
     const re = /([<>≤≥]=?)?\s*(\d+(?:\.\d+)?)\s*%\s*(?:of\s+(?:credit\s+|total\s+)?)?(?:rwea|ecl)\b/ig;
+    /** @type {{ value: number, operator: string | null, band: GateMaterialityValue, rank: number, matched: string } | null} */
     let best = null;
     let m;
     while ((m = re.exec(s)) !== null) {
       const op = (m[1] || '').trim();
       const num = parseFloat(m[2]);
       if (Number.isNaN(num)) continue;
+      /** @type {GateMaterialityValue} */
       let band;
       if ((op === '<' && num <= 1) || (op !== '>' && op !== '>=' && op !== '≥' && num < 1)) {
         band = 'low_support';
@@ -332,17 +361,31 @@
     return best;
   }
 
+  /**
+   * @param {string} text
+   * @returns {string | null}
+   */
   function detectOutOfDomainUseCase(text) {
     const s = String(text || '');
     const m = s.match(/\b(cv[- ]?screening|resume\s+screening|hiring|recruit(?:ment|ing)|job\s+applicants?|employee\s+(?:monitoring|promotion|evaluation|termination)|biometric\s+identif\w*|facial\s+recognition|education\s+(?:grading|admissions?)|exam\s+scoring|medical\s+diagnos\w*|clinical\s+decision|triage|law\s+enforcement|migration|asylum|border\s+control|judicial|sentencing)\b/i);
     return m ? m[0] : null;
   }
 
+  /**
+   * @param {string} rawText
+   * @returns {ExtractedGates}
+   */
   function extractSignals(rawText) {
     const t = String(rawText || '').trim();
     const lc = t.toLowerCase();
+    /** @type {ExtractedGates} */
     const out = {};
 
+    /**
+     * @param {GateId} gateId
+     * @param {any} value
+     * @param {string[]} [evidence]
+     */
     const record = (gateId, value, evidence) => {
       out[gateId] = { value, inferred: value !== null, evidence: evidence || [] };
     };
@@ -409,13 +452,14 @@
 
     // Gate 4: Fraud / Art. 6(3)
     const pureFraud = /\b(solely\s+(?:to\s+)?detect\s+(?:financial\s+)?fraud|standalone\s+.*fraud\s+detection|pure\s+fraud\s+detection)\b/i.test(t);
+    const g3Val = out.gate_3_natural_person_credit ? out.gate_3_natural_person_credit.value : null;
     if (pureFraud) {
       record('gate_4_fraud_derogation', 'pure_fraud', ['Detected standalone / solely financial fraud detection']);
-    } else if (isDevVetting && out.gate_3_natural_person_credit.value === 'no') {
+    } else if (isDevVetting && g3Val === 'no') {
       record('gate_4_fraud_derogation', 'non_material_support', ['Internal QA / data-vetting support (no natural-person profiling)']);
-    } else if (out.gate_3_natural_person_credit.value === 'yes') {
+    } else if (g3Val === 'yes') {
       record('gate_4_fraud_derogation', 'profiles_natural_persons', ['Natural-person credit scoring profiles individuals (no Art. 6(3) exception)']);
-    } else if (out.gate_3_natural_person_credit.value === 'no') {
+    } else if (g3Val === 'no') {
       record('gate_4_fraud_derogation', 'not_applicable', ['Neither creditworthiness scoring nor standalone fraud detection']);
     } else {
       record('gate_4_fraud_derogation', null, []);
@@ -526,10 +570,12 @@
     return out;
   }
 
+  /** @param {unknown} val @returns {boolean} */
   function isGateUnset(val) {
     return val === null || val === undefined || val === '' || val === 'unknown';
   }
 
+  /** @param {Partial<GateAnswers> | null | undefined} answers @returns {GateId[]} */
   function getRelevantGates(answers) {
     const a = answers || {};
     if (a.gate_2_prohibited === 'yes' || a.gate_2_prohibited === 'potential') {
@@ -541,6 +587,7 @@
     if (a.gate_3_natural_person_credit === 'out_of_domain') {
       return ['gate_1_scope', 'gate_2_prohibited', 'gate_3_natural_person_credit', 'gate_8_dora_hosting'];
     }
+    /** @type {GateId[]} */
     const list = ['gate_1_scope', 'gate_2_prohibited', 'gate_3_natural_person_credit'];
     if (a.gate_3_natural_person_credit !== 'corporate_only') {
       list.push('gate_4_fraud_derogation');
@@ -549,6 +596,7 @@
     return list;
   }
 
+  /** @param {Partial<GateAnswers> | null | undefined} answers @returns {GateId[]} */
   function getMissingRelevantGates(answers) {
     const a = answers || {};
     return getRelevantGates(a).filter((gid) => {
@@ -560,10 +608,14 @@
 
   /**
    * Context-aware offline fallback questions (only used when no live CLI/API LLM is connected).
+   * @param {Partial<GateAnswers>} answers
+   * @param {string} rawText
+   * @returns {OfflineQuestion[]}
    */
   function buildPlainEnglishQuestions(answers, rawText) {
     const t = String(rawText || '');
     const isDevVetting = isDataVettingOrCodingContext(t);
+    /** @type {OfflineQuestion[]} */
     const qs = [];
 
     if (isDevVetting) {
@@ -607,6 +659,7 @@
       });
       qs.forEach((q) => {
       if (!q.options.some((o) => o.id === 'dont_know')) {
+        /** @type {Record<string, any>} */
         const nullMap = {};
         q.options.forEach((o) => {
           Object.keys(o.maps || {}).forEach((k) => {
@@ -683,6 +736,7 @@
 
     qs.forEach((q) => {
       if (!q.options.some((o) => o.id === 'dont_know')) {
+        /** @type {Record<string, any>} */
         const nullMap = {};
         q.options.forEach((o) => {
           Object.keys(o.maps || {}).forEach((k) => {
@@ -701,6 +755,12 @@
     return qs;
   }
 
+  /**
+   * @param {string} description
+   * @param {LlmHistoryMessage[] | null | undefined} history
+   * @param {MrmDiffData | null | undefined} mrmData
+   * @returns {string}
+   */
   function buildSubscriptionPrompt(description, history, mrmData) {
     const turns = Array.isArray(history) ? history : [];
     const lines = [
@@ -718,6 +778,10 @@
     return lines.join('\n');
   }
 
+  /**
+   * @param {string} rawText
+   * @returns {LlmParseResult}
+   */
   function parseLlmJson(rawText) {
     const txt = String(rawText || '').trim();
     if (!txt) return { ok: false, error: 'Empty response from assistant.' };
@@ -734,7 +798,7 @@
     try {
       obj = JSON.parse(cleaned);
     } catch (err) {
-      return { ok: false, error: `Invalid JSON syntax: ${err.message}` };
+      return { ok: false, error: `Invalid JSON syntax: ${err instanceof Error ? err.message : String(err)}` };
     }
 
     if (!obj || (obj.status !== 'need_clarification' && obj.status !== 'ready')) {
@@ -751,6 +815,7 @@
     if (!obj.gates || typeof obj.gates !== 'object') {
       return { ok: false, error: 'ready response requires a gates object.' };
     }
+    /** @type {Record<string, any>} */
     const normalizedGates = {};
     for (const g of GATES) {
       const val = obj.gates[g.id];
@@ -766,17 +831,27 @@
         payload: {
           status: 'ready',
           project_summary: String(obj.project_summary || ''),
-          gates: normalizedGates,
-          missingGates: getMissingRelevantGates(normalizedGates),
+          gates: /** @type {Partial<GateAnswers>} */ (normalizedGates),
+          missingGates: getMissingRelevantGates(/** @type {Partial<GateAnswers>} */ (normalizedGates)),
           rationales: (obj.rationales && typeof obj.rationales === 'object') ? obj.rationales : {}
         }
       };
   }
 
+  /**
+   * @template T
+   * @param {T[]} arr
+   * @param {T[]} items
+   */
   function addUnique(arr, items) {
     items.forEach((it) => { if (it && !arr.includes(it)) arr.push(it); });
   }
 
+  /**
+   * @param {Partial<GateAnswers> | null | undefined} answers
+   * @param {MrmDiffData | null | undefined} mrmData
+   * @returns {EvaluationVerdict}
+   */
   function evaluateUseCase(answers, mrmData) {
     const a = answers || {};
     const scope = isGateUnset(a.gate_1_scope) ? null : a.gate_1_scope;
@@ -792,14 +867,22 @@
     const missingGates = getMissingRelevantGates(a);
     const isComplete = missingGates.length === 0;
 
+    /** @type {string[]} */
     const reqIds = [];
+    /** @type {BridgeId[]} */
     const bridgeIds = [];
+    /** @type {string[]} */
     const kriIds = [];
+    /** @type {VerdictWarning[]} */
     const warnings = [];
+    /** @type {string[]} */
     const ruleTrace = [];
+    /** @type {string[]} */
     const liveToday = [];
+    /** @type {string[]} */
     const dueDec2027 = [];
 
+    /** @type {EvaluationVerdict['doraLevel']} */
     let doraLevel = 'UNDETERMINED';
     if (doraAns === 'external_critical' || flags.includes('confidential_external_api')) {
       doraLevel = 'HIGH';
@@ -975,6 +1058,7 @@
     }
 
     let aiActTier = 'UNDETERMINED';
+    /** @type {EvaluationVerdict['aiActLevel']} */
     let aiActLevel = 'UNDETERMINED';
     let isHighRisk = false;
 
@@ -1251,12 +1335,14 @@
       ruleTrace.push(`Gate 7 / §7.2.5: Recommended MRM tier → ${mrmTier}.`);
     }
 
+    /** @type {EvaluationVerdict['quadrant']} */
     let quadrant = 'UNDETERMINED';
     if (aiActLevel === 'HIGH' && doraLevel === 'HIGH') quadrant = 'G.8';
     else if (aiActLevel === 'HIGH' && doraLevel !== 'UNDETERMINED') quadrant = 'G.6';
     else if (doraLevel === 'HIGH' && aiActLevel === 'LOWER') quadrant = 'G.7';
     else if (aiActLevel === 'LOWER' && doraLevel !== 'UNDETERMINED') quadrant = 'OOS';
 
+    /** @type {EvaluationVerdict['triggeredTestTypes']} */
     let triggeredTestTypes = 'none';
     const needsMlTests = isHighRisk || scope === 'ai_ml';
     const needsGenAiTests = scope === 'genai_rag' || gpaiAns === 'direct_interaction_gpai';
@@ -1266,7 +1352,7 @@
 
     if (mrmData && Array.isArray(mrmData.requirements_delta)) {
       const order = new Map(mrmData.requirements_delta.map((r, i) => [r.id, i]));
-      reqIds.sort((a, b) => (order.has(a) ? order.get(a) : 999) - (order.has(b) ? order.get(b) : 999));
+      reqIds.sort((a, b) => (order.get(a) ?? 999) - (order.get(b) ?? 999));
     }
 
     const reqIdSet = new Set(reqIds);
@@ -1295,6 +1381,7 @@
     };
   }
 
+  /** @param {string} provider @returns {string} */
   function getKeyStorageName(provider) {
     if (provider === 'gemini_api' || provider === 'openai_api') {
       return `mrm_assessor_api_key_${provider}`;
@@ -1302,11 +1389,17 @@
     return '';
   }
 
+  /**
+   * @param {Partial<Record<ApiProviderId, string>> | null | undefined} apiKeys
+   * @param {string} provider
+   * @returns {string}
+   */
   function resolveClientApiKey(apiKeys, provider) {
     if (!apiKeys || (provider !== 'gemini_api' && provider !== 'openai_api')) return '';
     return String(apiKeys[provider] || '').trim();
   }
 
+  /** @param {GateProvenance | undefined} p @returns {string} */
   function provLabel(p) {
     if (p === 'preset') return 'preset example';
     if (p === 'overridden') return 'overridden';
@@ -1315,8 +1408,14 @@
     return 'unset';
   }
 
+  /**
+   * @param {Partial<GateAnswers> | null | undefined} answers
+   * @param {'preset' | 'llm' | 'offline' | 'manual' | 'confirmed'} source
+   * @returns {GateProvenanceMap}
+   */
   function buildGateProvenance(answers, source) {
     const a = answers || {};
+    /** @type {GateProvenanceMap} */
     const prov = {};
     GATES.forEach((g) => {
       const val = a[g.id];
@@ -1343,9 +1442,15 @@
     return prov;
   }
 
+  /**
+   * @param {Partial<GateAnswers> | null | undefined} answers
+   * @param {GateProvenanceMap | null | undefined} provenance
+   * @returns {GateProvenanceMap}
+   */
   function confirmGateProvenance(answers, provenance) {
     const a = answers || {};
     const prev = provenance || {};
+    /** @type {GateProvenanceMap} */
     const next = {};
     GATES.forEach((g) => {
       const val = a[g.id];
@@ -1362,7 +1467,12 @@
     return next;
   }
 
+  /**
+   * @param {ExtractedGates} extracted
+   * @returns {GateAnswers}
+   */
   function answersFromExtracted(extracted) {
+    /** @type {Record<string, any>} */
     const answers = {};
     GATES.forEach((g) => {
       const ext = extracted && extracted[g.id];
@@ -1370,9 +1480,10 @@
         ? (ext && Array.isArray(ext.value) ? ext.value.slice() : [])
         : (ext ? ext.value : null);
     });
-    return answers;
+    return /** @type {GateAnswers} */ (answers);
   }
 
+  /** @param {PresetDefinition} preset */
   function preparePresetState(preset) {
     const extracted = extractSignals(preset.text);
     const answers = answersFromExtracted(extracted);
@@ -1390,6 +1501,7 @@
     };
   }
 
+  /** @param {string} text */
   function prepareOfflineState(text) {
     const extracted = extractSignals(text);
     const answers = answersFromExtracted(extracted);
@@ -1445,16 +1557,22 @@
     'AIR-09', 'AIR-01', 'AIR-24', 'AIR-16', 'AIR-13', 'AIR-18'
   ];
 
+  /**
+   * @param {Partial<EvaluationVerdict>} verdict
+   * @param {Partial<GateAnswers>} answers
+   * @returns {string}
+   */
   function buildSummarySentence(verdict, answers) {
     const v = verdict || {};
     const a = answers || {};
+    /** @type {Record<string, string>} */
     const doraMap = {
       HIGH: 'high DORA exposure',
       MODERATE: 'moderate DORA exposure',
       LOW: 'low DORA exposure',
       UNDETERMINED: 'DORA exposure not yet determined'
     };
-    const doraPhrase = doraMap[v.doraLevel] || 'DORA exposure not yet determined';
+    const doraPhrase = (v.doraLevel && doraMap[v.doraLevel]) || 'DORA exposure not yet determined';
     const tierPhrase = v.mrmTier && v.mrmTier !== 'UNDETERMINED'
       ? `Treat as ${v.mrmTier}.`
       : 'MRM tier is not yet determined.';
@@ -1497,12 +1615,18 @@
     return `${lead}, ${doraPhrase}. ${tierPhrase}`;
   }
 
+  /**
+   * @param {Partial<EvaluationVerdict>} verdict
+   * @param {MrmDiffData | null | undefined} mrmData
+   * @returns {TopAction[]}
+   */
   function pickTopActions(verdict, mrmData) {
     const v = verdict || {};
     const reqIds = Array.isArray(v.triggeredReqIds) ? v.triggeredReqIds : [];
     const reqList = mrmData && Array.isArray(mrmData.requirements_delta) ? mrmData.requirements_delta : [];
     const byId = new Map(reqList.map((r) => [r.id, r]));
     const available = reqIds.filter((id) => byId.has(id));
+    /** @type {string[]} */
     const chosen = [];
     for (const id of ACTION_PRIORITY_ORDER) {
       if (available.includes(id) && !chosen.includes(id)) {
@@ -1519,7 +1643,7 @@
       }
     }
     return chosen.map((id) => {
-      const r = byId.get(id);
+      const r = /** @type {RequirementDelta} */ (byId.get(id));
       let reason = 'Earliest prerequisite';
       if (['AIR-11', 'DOR-06', 'DOR-09'].includes(id)) reason = 'Blocking / core contract gate';
       else if (['DOR-01', 'AIR-12', 'AIR-19', 'DOR-05', 'DOR-07', 'SKL-05'].includes(id)) reason = 'Live-today obligation';
@@ -1527,13 +1651,21 @@
     });
   }
 
+  /**
+   * @param {RequirementDelta} req
+   * @param {LifecycleStage[]} stages
+   * @returns {LifecycleStage[]}
+   */
   function findStagesForRequirement(req, stages) {
+    /** @type {LifecycleStage[]} */
     const matched = [];
     const idRe = new RegExp(`\\b${req.id.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`);
     for (const st of stages) {
-      const lines = []
-        .concat(Array.isArray(st.ai_act_additions) ? st.ai_act_additions : [])
-        .concat(Array.isArray(st.dora_additions) ? st.dora_additions : []);
+      /** @type {string[]} */
+      const lines = [
+        ...(Array.isArray(st.ai_act_additions) ? st.ai_act_additions : []),
+        ...(Array.isArray(st.dora_additions) ? st.dora_additions : [])
+      ];
       const hasExplicitTag = lines.some((line) => idRe.test(String(line)));
       if (hasExplicitTag) {
         matched.push(st);
@@ -1556,6 +1688,11 @@
     return matched;
   }
 
+  /**
+   * @param {string[]} reqIds
+   * @param {MrmDiffData | null | undefined} mrmData
+   * @returns {StageChecklistGroup[]}
+   */
   function groupRequirementsByStage(reqIds, mrmData) {
     const stages = (mrmData && Array.isArray(mrmData.lifecycle_stages))
       ? mrmData.lifecycle_stages.slice().sort((a, b) => a.order - b.order)
@@ -1563,22 +1700,38 @@
     const reqList = mrmData && Array.isArray(mrmData.requirements_delta) ? mrmData.requirements_delta : [];
     const byId = new Map(reqList.map((r) => [r.id, r]));
 
+    /** @type {Map<string, StageChecklistGroup>} */
     const buckets = new Map();
     stages.forEach((st) => buckets.set(st.id, { id: st.id, order: st.order, name: st.name, unassigned: false, items: [] }));
+    /** @type {StageChecklistGroup} */
     const unassigned = { id: 'unassigned', order: 99, name: 'Unassigned stage (verify policy mapping)', unassigned: true, items: [] };
 
+    /** @type {Set<string>} */
     const seen = new Set();
     (Array.isArray(reqIds) ? reqIds : []).forEach((id) => {
       if (seen.has(id)) return;
       seen.add(id);
-      const req = byId.get(id) || { id, layer: id.startsWith('DOR') ? 'dora' : 'eu_ai_act', type: 'Law', diff_tag: 'NET-NEW', source: 'Unmapped', target_section: '', requirement: 'Requirement not found in register data.' };
+      /** @type {RequirementDelta} */
+      const req = byId.get(id) || {
+        id,
+        layer: id.startsWith('DOR') ? 'dora' : 'eu_ai_act',
+        type: 'Law',
+        models: '',
+        inst: '',
+        diff_tag: 'NET-NEW',
+        bridge_id: null,
+        source: 'Unmapped',
+        target_section: '',
+        requirement: 'Requirement not found in register data.'
+      };
       const matched = findStagesForRequirement(req, stages);
       if (matched.length === 0) {
         unassigned.items.push({ req, alsoInStages: [] });
       } else {
         const earliest = matched[0];
         const also = matched.slice(1).map((s) => `Stage ${s.order}: ${s.name}`);
-        buckets.get(earliest.id).items.push({ req, alsoInStages: also });
+        const bucket = buckets.get(earliest.id);
+        if (bucket) bucket.items.push({ req, alsoInStages: also });
       }
     });
 
@@ -1587,8 +1740,13 @@
     return result;
   }
 
+  /**
+   * @param {EvaluationVerdict} v
+   * @returns {VerdictCardMeta[]}
+   */
   function getVerdictCardMeta(v) {
     const ai = v.aiActLevel;
+    /** @type {VerdictCardMeta['toneClass']} */
     let aiTone = 'verdict-undetermined';
     let aiTag = '◌ Incomplete';
     let aiRank = 0;
@@ -1597,6 +1755,7 @@
     else if (ai === 'REVIEW_REQUIRED' || ai === 'OUT_OF_DOMAIN') { aiTone = 'verdict-medium'; aiTag = '◆ Review'; aiRank = 2; }
     else if (ai === 'LOWER' || ai === 'NONE') { aiTone = 'verdict-low'; aiTag = '● Lower'; aiRank = 1; }
 
+    /** @type {VerdictCardMeta['toneClass']} */
     let roleTone = 'verdict-low';
     let roleTag = '● Role';
     let roleRank = 1;
@@ -1604,6 +1763,7 @@
     else if (/3\(23\)/.test(String(v.aiActRole || ''))) { roleTone = 'verdict-medium'; roleTag = '◆ Assess'; roleRank = 2; }
     else if (v.aiActRole === 'UNDETERMINED') { roleTone = 'verdict-undetermined'; roleTag = '◌ Incomplete'; roleRank = 0; }
 
+    /** @type {VerdictCardMeta['toneClass']} */
     let doraTone = 'verdict-undetermined';
     let doraTag = '◌ Incomplete';
     let doraRank = 0;
@@ -1611,6 +1771,7 @@
     else if (v.doraLevel === 'MODERATE') { doraTone = 'verdict-medium'; doraTag = '◆ Moderate'; doraRank = 2; }
     else if (v.doraLevel === 'LOW') { doraTone = 'verdict-low'; doraTag = '● Low'; doraRank = 1; }
 
+    /** @type {VerdictCardMeta['toneClass']} */
     let mrmTone = 'verdict-undetermined';
     let mrmTag = '◌ Incomplete';
     let mrmRank = 0;
@@ -1628,6 +1789,7 @@
     ];
   }
 
+  /** @type {Record<string, { whyItMatters: string, whoCanAnswer: string }>} */
   const MISSING_GATE_GUIDANCE = {
     gate_1_scope: {
       whyItMatters: 'Determines whether EU AI Act and model risk validation rules apply at all, or whether this is a fixed formula.',
@@ -1667,6 +1829,10 @@
     }
   };
 
+  /**
+   * @param {string[]} missingGates
+   * @returns {MissingGateGuidance[]}
+   */
   function buildMissingQuestionsGuidance(missingGates) {
     return (Array.isArray(missingGates) ? missingGates : []).map((gid) => {
       const g = GATES.find((x) => x.id === gid);
@@ -1685,6 +1851,10 @@
     });
   }
 
+  /**
+   * @param {unknown} rawMsg
+   * @returns {FormattedRequestError}
+   */
   function formatRequestError(rawMsg) {
     const raw = String(rawMsg || 'Unknown error');
     if (/abort|cancel/i.test(raw)) {
@@ -1768,6 +1938,7 @@
   // Unified Conversational UI Controller
   // =========================================================================
   const DEFAULT_MODELS = { gemini_api: 'gemini-2.5-flash', openai_api: 'gpt-4o-mini' };
+  /** @type {Record<BackendId, string>} */
   const BACKEND_LABELS = {
     agy_cli: 'Gemini / Antigravity subscription',
     claude_cli: 'Claude subscription',
@@ -1776,6 +1947,7 @@
     offline: 'Works offline (guided questions)'
   };
 
+  /** @type {AssessorState} */
   const state = {
     data: null,
     proxyConfig: { available: false, defaultBackend: null, backends: { agy_cli: false, claude_cli: false, gemini_api: false, openai_api: false } },
@@ -1804,7 +1976,17 @@
 
     projectSummary: '',
     extracted: {},
-    answers: {},
+    answers: {
+      gate_1_scope: null,
+      gate_2_prohibited: null,
+      gate_3_natural_person_credit: null,
+      gate_4_fraud_derogation: null,
+      gate_5_role: null,
+      gate_6_interaction_gpai: null,
+      gate_7_autonomy_materiality: null,
+      gate_8_dora_hosting: null,
+      gate_9_data_dynamic: []
+    },
     gateProvenance: {},
     isPresetReport: false,
     activePresetLabel: '',
@@ -1817,6 +1999,7 @@
     openDetails: {}
   };
 
+  /** @param {string} id @param {boolean} defaultOpen @returns {boolean} */
   function isDetailsOpen(id, defaultOpen) {
     if (Object.prototype.hasOwnProperty.call(state.openDetails, id)) {
       return Boolean(state.openDetails[id]);
@@ -1824,12 +2007,15 @@
     return Boolean(defaultOpen);
   }
 
+  /** @param {unknown} val @returns {string} */
   function esc(val) {
     if (val === null || val === undefined) return '';
     return String(val).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  /** @param {string} tag @returns {string} */
   function formatDiffTag(tag) {
+    /** @type {Record<string, string>} */
     const map = {
       REUSED: 'Reused from v1.0',
       EXTENDED: 'Extended in v2.0',
@@ -1839,7 +2025,9 @@
     return map[tag] || String(tag || '');
   }
 
+  /** @param {string} id @returns {string} */
   function formatBridgeLabel(id) {
+    /** @type {Record<string, string>} */
     const map = {
       bridge_1: 'Shared control: cybersecurity (bridge_1)',
       bridge_2: 'Shared control: vendors (bridge_2)',
@@ -1848,11 +2036,14 @@
     return map[id] || String(id || '');
   }
 
+  /** @param {string} tag @returns {string} */
   function tagBadge(tag) {
+    /** @type {Record<string, string>} */
     const map = { REUSED: 'badge-reused', EXTENDED: 'badge-extended', 'NET-NEW': 'badge-netnew', BRIDGE: 'badge-bridge' };
     return `<span class="badge ${map[tag] || 'badge-reused'}" title="Code: ${esc(tag)}">${esc(formatDiffTag(tag))}</span>`;
   }
 
+  /** @param {string} layer @returns {string} */
   function layerBadge(layer) {
     if (layer === 'eu_ai_act') return '<span class="badge badge-ai">EU AI Act</span>';
     if (layer === 'dora') return '<span class="badge badge-dora">DORA</span>';
@@ -1860,17 +2051,28 @@
     return `<span class="badge badge-reused">${esc(layer)}</span>`;
   }
 
+  /** @param {string} id @returns {RequirementDelta | null} */
   function getReqById(id) {
-    return state.data.requirements_delta.find((r) => r.id === id) || null;
+    return state.data ? (state.data.requirements_delta.find((r) => r.id === id) || null) : null;
   }
 
+  /** @param {string} id @returns {ConvergenceBridge | null} */
   function getBridgeById(id) {
-    return state.data.convergence_bridges.find((b) => b.id === id) || null;
+    return state.data ? (state.data.convergence_bridges.find((b) => b.id === id) || null) : null;
   }
 
   function initEmptyAnswers() {
-    state.answers = {};
-    GATES.forEach((g) => { state.answers[g.id] = g.type === 'multi' ? [] : null; });
+    state.answers = {
+      gate_1_scope: null,
+      gate_2_prohibited: null,
+      gate_3_natural_person_credit: null,
+      gate_4_fraud_derogation: null,
+      gate_5_role: null,
+      gate_6_interaction_gpai: null,
+      gate_7_autonomy_materiality: null,
+      gate_8_dora_hosting: null,
+      gate_9_data_dynamic: []
+    };
   }
 
   function isLiveBackend() {
@@ -1923,6 +2125,7 @@
     state.openDetails = {};
   }
 
+  /** @param {LlmPayload} payload */
   function applyLlmPayload(payload) {
     if (payload.status === 'need_clarification') {
       state.projectSummary = payload.understood_summary || '';
@@ -1939,11 +2142,12 @@
     } else if (payload.status === 'ready') {
       state.projectSummary = payload.project_summary || 'Project clarified and mapped across all 9 gates.';
       state.extracted = {};
+      const nextAns = /** @type {Record<string, any>} */ (state.answers);
       GATES.forEach((g) => {
         const val = payload.gates[g.id];
-        state.answers[g.id] = g.type === 'multi' ? (Array.isArray(val) ? val.slice() : []) : val;
+        nextAns[g.id] = g.type === 'multi' ? (Array.isArray(val) ? val.slice() : []) : (val ?? null);
         const rationale = payload.rationales && payload.rationales[g.id] ? [String(payload.rationales[g.id])] : [];
-        state.extracted[g.id] = { value: state.answers[g.id], inferred: true, evidence: rationale };
+        state.extracted[g.id] = { value: nextAns[g.id], inferred: true, evidence: rationale };
       });
       state.gateProvenance = buildGateProvenance(state.answers, 'llm');
       const missing = Array.isArray(payload.missingGates) ? payload.missingGates : getMissingRelevantGates(state.answers);
@@ -1965,6 +2169,7 @@
     }
   }
 
+  /** @param {string} userText */
   async function sendToLlm(userText) {
     const isFirstTurn = state.messages.length === 0;
     state.error = '';
@@ -1994,8 +2199,12 @@
     try {
       let contentText = '';
       const activeKey = resolveClientApiKey(state.apiKeys, state.selectedBackend);
-      const activeModel = state.apiModels[state.selectedBackend] || DEFAULT_MODELS[state.selectedBackend] || '';
-      if (state.proxyConfig.available && (state.selectedBackend === 'agy_cli' || state.selectedBackend === 'claude_cli' || state.proxyConfig.backends[state.selectedBackend] || activeKey)) {
+      const isApiBackend = state.selectedBackend === 'gemini_api' || state.selectedBackend === 'openai_api';
+      const activeModel = isApiBackend
+        ? (state.apiModels[/** @type {ApiProviderId} */ (state.selectedBackend)] || DEFAULT_MODELS[/** @type {ApiProviderId} */ (state.selectedBackend)] || '')
+        : '';
+      const hasBackendOnProxy = state.selectedBackend !== 'offline' && state.proxyConfig.backends[state.selectedBackend];
+      if (state.proxyConfig.available && (state.selectedBackend === 'agy_cli' || state.selectedBackend === 'claude_cli' || hasBackendOnProxy || activeKey)) {
         const res = await fetch('/api/interview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2033,7 +2242,7 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error((data.error && data.error.message) || `Gemini HTTP ${res.status}`);
-        contentText = (((data.candidates || [])[0] || {}).content?.parts || []).map((p) => p.text || '').join('');
+        contentText = (((data.candidates || [])[0] || {}).content?.parts || []).map((/** @type {{ text?: string }} */ p) => p.text || '').join('');
       } else if (state.selectedBackend === 'openai_api') {
         const systemPrompt = getSystemPrompt(state.data);
         const res = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -2064,10 +2273,12 @@
       if (isFirstTurn) state.draftInput = userText;
       else state.replyInput = userText;
       state.lastFailedText = userText;
-      const formatted = formatRequestError(err && err.name === 'AbortError' ? 'Request aborted by user' : (err ? err.message : 'Unknown error'));
+      const errObj = err instanceof Error ? err : new Error(String(err));
+      const isAbort = errObj.name === 'AbortError';
+      const formatted = formatRequestError(isAbort ? 'Request aborted by user' : errObj.message);
       state.error = formatted.plainMessage;
       state.errorDetail = formatted.technicalDetail;
-      announceStatus(err && err.name === 'AbortError' ? 'Request cancelled' : 'Request failed');
+      announceStatus(isAbort ? 'Request cancelled' : 'Request failed');
     } finally {
       clearLoadingTimer();
       state.abortController = null;
@@ -2078,6 +2289,7 @@
     }
   }
 
+  /** @param {string} text */
   function runOfflineFallback(text) {
     const prepared = prepareOfflineState(text);
     state.extracted = prepared.extracted;
@@ -2111,6 +2323,7 @@
     render();
   }
 
+  /** @param {PresetDefinition} preset */
   function handlePreset(preset) {
     resetAll();
     const prepared = preparePresetState(preset);
@@ -2135,8 +2348,10 @@
     if (rep) rep.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  /** @type {Element | null} */
   let lastDrawerTrigger = null;
 
+  /** @param {string} msg */
   function announceStatus(msg) {
     const el = document.getElementById('status-announcer');
     if (!el) return;
@@ -2144,20 +2359,23 @@
     setTimeout(() => { el.textContent = String(msg || ''); }, 10);
   }
 
+  /** @param {Element} container @returns {HTMLElement[]} */
   function getFocusableIn(container) {
-    return Array.from(container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'))
+    return /** @type {HTMLElement[]} */ (Array.from(container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')))
       .filter((el) => el.offsetParent !== null || el === document.activeElement);
   }
 
+  /** @param {boolean} isInert */
   function setBackgroundInert(isInert) {
     document.querySelectorAll('header, .sticky-controls, .layer-bar, .sticky-tabs, main, footer').forEach((el) => {
-      el.inert = isInert;
+      /** @type {HTMLElement} */ (el).inert = isInert;
       if (isInert) el.setAttribute('aria-hidden', 'true');
       else el.removeAttribute('aria-hidden');
     });
     document.body.classList.toggle('drawer-open', isInert);
   }
 
+  /** @param {KeyboardEvent} e */
   function handleDrawerKeydown(e) {
     const drawer = document.getElementById('inspector-drawer');
     if (!drawer || drawer.classList.contains('hidden')) return;
@@ -2180,17 +2398,19 @@
     }
   }
 
+  /** @param {Element | null} rootEl @returns {FocusSnapshot} */
   function captureFocusSnapshot(rootEl) {
     const active = document.activeElement;
+    /** @type {FocusSnapshot} */
     const snap = { scrollX: window.scrollX, scrollY: window.scrollY, selector: null, selStart: null, selEnd: null };
     if (!active || !rootEl || !rootEl.contains(active)) return snap;
     if (active.id) {
-      snap.selector = `#${CSS.escape ? CSS.escape(active.id) : active.id}`;
+      snap.selector = `#${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(active.id) : active.id}`;
     } else {
       for (const attr of ['data-check-req', 'data-open-req', 'data-check-filter', 'data-preset-id', 'data-backend', 'data-fallback-q', 'data-append-reply', 'data-gate-single', 'data-gate-multi']) {
         if (active.hasAttribute(attr)) {
-          const val = active.getAttribute(attr);
-          const extra = active.hasAttribute('value') ? `[value="${active.value.replace(/"/g, '\\"')}"]` : '';
+          const val = active.getAttribute(attr) || '';
+          const extra = active instanceof HTMLInputElement && active.hasAttribute('value') ? `[value="${active.value.replace(/"/g, '\\"')}"]` : '';
           snap.selector = `[${attr}="${val.replace(/"/g, '\\"')}"]${extra}`;
           break;
         }
@@ -2198,39 +2418,49 @@
       if (!snap.selector && active.tagName === 'SUMMARY') {
         const parent = active.closest('details[data-details-id]');
         if (parent) {
-          snap.selector = `details[data-details-id="${parent.getAttribute('data-details-id')}"] > summary`;
+          snap.selector = `details[data-details-id="${parent.getAttribute('data-details-id') || ''}"] > summary`;
         }
       }
     }
-    if (typeof active.selectionStart === 'number') {
-      snap.selStart = active.selectionStart;
-      snap.selEnd = active.selectionEnd;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+      if (typeof active.selectionStart === 'number') {
+        snap.selStart = active.selectionStart;
+        snap.selEnd = active.selectionEnd;
+      }
     }
     return snap;
   }
 
+  /** @param {Element | null} rootEl @param {FocusSnapshot | null} snap */
   function restoreFocusSnapshot(rootEl, snap) {
     if (!snap) return;
     window.scrollTo(snap.scrollX, snap.scrollY);
     if (!snap.selector || !rootEl) return;
+    /** @type {HTMLElement | null} */
     let target = null;
-    try { target = rootEl.querySelector(snap.selector); } catch (_err) { target = null; }
+    try { target = /** @type {HTMLElement | null} */ (rootEl.querySelector(snap.selector)); } catch (_err) { target = null; }
     if (!target) return;
     target.focus({ preventScroll: true });
-    if (snap.selStart !== null && typeof target.setSelectionRange === 'function') {
+    if (snap.selStart !== null && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
       try { target.setSelectionRange(snap.selStart, snap.selEnd); } catch (_err) {}
     }
   }
 
+  /** @param {string} eyebrow @param {string} title @param {string} bodyHtml */
   function openDrawer(eyebrow, title, bodyHtml) {
     const drawer = document.getElementById('inspector-drawer');
+    const eyebrowEl = document.getElementById('drawer-eyebrow');
+    const titleEl = document.getElementById('drawer-title');
+    const bodyEl = document.getElementById('drawer-body');
+    const backdrop = document.getElementById('drawer-backdrop');
+    if (!drawer || !eyebrowEl || !titleEl || !bodyEl || !backdrop) return;
     if (drawer.classList.contains('hidden')) {
       lastDrawerTrigger = document.activeElement;
     }
-    document.getElementById('drawer-eyebrow').textContent = eyebrow;
-    document.getElementById('drawer-title').textContent = title;
-    document.getElementById('drawer-body').innerHTML = bodyHtml;
-    document.getElementById('drawer-backdrop').classList.remove('hidden');
+    eyebrowEl.textContent = eyebrow;
+    titleEl.textContent = title;
+    bodyEl.innerHTML = bodyHtml;
+    backdrop.classList.remove('hidden');
     drawer.classList.remove('hidden');
     setBackgroundInert(true);
     const closeBtn = document.getElementById('drawer-close');
@@ -2239,16 +2469,18 @@
 
   function closeDrawer() {
     const drawer = document.getElementById('inspector-drawer');
-    if (drawer.classList.contains('hidden')) return;
-    document.getElementById('drawer-backdrop').classList.add('hidden');
+    const backdrop = document.getElementById('drawer-backdrop');
+    if (!drawer || !backdrop || drawer.classList.contains('hidden')) return;
+    backdrop.classList.add('hidden');
     drawer.classList.add('hidden');
     setBackgroundInert(false);
-    if (lastDrawerTrigger && lastDrawerTrigger.isConnected && typeof lastDrawerTrigger.focus === 'function') {
+    if (lastDrawerTrigger instanceof HTMLElement && lastDrawerTrigger.isConnected) {
       lastDrawerTrigger.focus({ preventScroll: true });
     }
     lastDrawerTrigger = null;
   }
 
+  /** @param {string} reqId */
   function openReqDrawer(reqId) {
     const r = getReqById(reqId);
     if (!r) return;
@@ -2272,20 +2504,6 @@
       ${br ? `<div class="bridge-card active" style="cursor:default;"><div class="bridge-id">${esc(br.id)} &middot; ${esc(br.name)}</div><p class="drawer-bridge-text">${esc(br.unified_control)}</p></div>` : ''}
     `;
     openDrawer(`Requirement · ${r.id}`, `${r.id} (${r.type})`, html);
-  }
-
-  function verdictToneAi(level) {
-    if (level === 'PROHIBITED') return 'verdict-critical';
-    if (level === 'REVIEW_REQUIRED' || level === 'OUT_OF_DOMAIN') return 'verdict-amber';
-    if (level === 'HIGH') return 'verdict-high';
-    if (level === 'LOWER') return 'verdict-amber';
-    return 'verdict-neutral';
-  }
-
-  function verdictToneDora(level) {
-    if (level === 'HIGH') return 'verdict-amber';
-    if (level === 'MODERATE') return 'verdict-blue';
-    return 'verdict-neutral';
   }
 
   function renderConnPopover() {
@@ -2322,9 +2540,9 @@
         ${showKeyFields ? `
           <div class="api-config-bar" style="margin-top:10px;">
             <label for="api-model" class="sr-only">Model ID</label>
-            <input type="text" id="api-model" class="select-input mono" value="${esc(state.apiModels[state.selectedBackend] || DEFAULT_MODELS[state.selectedBackend] || '')}" placeholder="Model ID" style="width:170px;" />
+            <input type="text" id="api-model" class="select-input mono" value="${esc(state.apiModels[/** @type {ApiProviderId} */ (state.selectedBackend)] || DEFAULT_MODELS[/** @type {ApiProviderId} */ (state.selectedBackend)] || '')}" placeholder="Model ID" style="width:170px;" />
             <label for="api-key" class="sr-only">API key</label>
-            <input type="password" id="api-key" class="select-input" value="${esc(state.apiKeys[state.selectedBackend] || '')}" placeholder="${b[state.selectedBackend] ? 'Using .env key (optional override)' : 'Paste API key (kept in this browser session only)'}" style="min-width:220px;flex:1;" />
+            <input type="password" id="api-key" class="select-input" value="${esc(state.apiKeys[/** @type {ApiProviderId} */ (state.selectedBackend)] || '')}" placeholder="${b[/** @type {ApiProviderId} */ (state.selectedBackend)] ? 'Using .env key (optional override)' : 'Paste API key (kept in this browser session only)'}" style="min-width:220px;flex:1;" />
           </div>
         ` : ''}
       </div>
@@ -2498,11 +2716,12 @@
     ` : '';
     const cardsHtml = rel.map((gid) => {
       const g = GATES.find((x) => x.id === gid);
+      if (!g) return '';
       const ext = state.extracted[gid];
       const prov = provLabel(state.gateProvenance[gid]);
       const optsHtml = g.options.map((opt) => {
         if (g.type === 'multi') {
-          const checked = Array.isArray(state.answers[gid]) && state.answers[gid].includes(opt.value);
+          const checked = Array.isArray(state.answers[gid]) && /** @type {string[]} */ (state.answers[gid]).includes(opt.value);
           return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="checkbox" data-gate-multi="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div>${opt.hint ? `<div class="gate-opt-hint">${esc(opt.hint)}</div>` : ''}</div></label>`;
         }
         const checked = state.answers[gid] === opt.value;
@@ -2542,6 +2761,7 @@
     `;
   }
 
+  /** @param {EvaluationVerdict | null | undefined} verdict */
   function renderCollapsedGates(verdict) {
     const rel = getRelevantGates(state.answers);
     const missing = (verdict && Array.isArray(verdict.missingGates)) ? verdict.missingGates : getMissingRelevantGates(state.answers);
@@ -2560,10 +2780,11 @@
       <div class="gates-grid" style="margin-top:12px;">
         ${rel.map((gid) => {
           const g = GATES.find((x) => x.id === gid);
+          if (!g) return '';
           const ext = state.extracted[gid];
           const optsHtml = g.options.map((opt) => {
             if (g.type === 'multi') {
-              const checked = Array.isArray(state.answers[gid]) && state.answers[gid].includes(opt.value);
+              const checked = Array.isArray(state.answers[gid]) && /** @type {string[]} */ (state.answers[gid]).includes(opt.value);
               return `<label class="gate-option ${checked ? 'selected' : ''}"><input type="checkbox" data-gate-multi="${esc(g.id)}" value="${esc(opt.value)}" ${checked ? 'checked' : ''} /><div><div class="gate-opt-label">${esc(opt.label)}</div>${opt.hint ? `<div class="gate-opt-hint">${esc(opt.hint)}</div>` : ''}</div></label>`;
             }
             const checked = state.answers[gid] === opt.value;
@@ -2609,9 +2830,10 @@
   }
 
   function renderReport() {
-    if (!state.showReport) return '';
-    const v = evaluateUseCase(state.answers, state.data);
-    const allReqs = v.triggeredReqIds.map(getReqById).filter(Boolean);
+    if (!state.showReport || !state.data) return '';
+    const mrmData = state.data;
+    const v = evaluateUseCase(state.answers, mrmData);
+    const allReqs = /** @type {RequirementDelta[]} */ (v.triggeredReqIds.map(getReqById).filter(Boolean));
     const filteredIds = allReqs.filter((r) => {
       if (state.checklistFilter === 'AI') return r.layer === 'eu_ai_act';
       if (state.checklistFilter === 'DORA') return r.layer === 'dora';
@@ -2622,12 +2844,13 @@
     const pct = allReqs.length ? Math.round((checkedCount / allReqs.length) * 100) : 0;
 
     const summaryText = buildSummarySentence(v, state.answers);
-    const topActions = pickTopActions(v, state.data);
-    const stageGroups = groupRequirementsByStage(filteredIds, state.data);
+    const topActions = pickTopActions(v, mrmData);
+    const stageGroups = groupRequirementsByStage(filteredIds, mrmData);
 
     const priorityWarnings = v.warnings.filter((w) => w.severity === 'critical' || w.severity === 'warning');
     const infoWarnings = v.warnings.filter((w) => w.severity === 'info');
 
+    /** @param {VerdictWarning[]} list @returns {string} */
     const renderWarningList = (list) => list.map((w) => {
       const prefix = w.severity === 'critical' ? '⛔ Critical' : w.severity === 'warning' ? '▲ Warning' : 'ℹ Note';
       return `
@@ -2701,10 +2924,11 @@
       : '<p class="empty-msg">No requirements match this filter.</p>';
 
     const youBadge = '<span class="you-badge">★ YOUR USE CASE</span>';
+    /** @param {EvaluationVerdict['quadrant']} q @returns {string} */
     const qMark = (q) => v.quadrant === q ? youBadge : '';
 
     const bridgesHtml = v.triggeredBridgeIds.length
-      ? v.triggeredBridgeIds.map(getBridgeById).filter(Boolean).map((br) => `
+      ? /** @type {ConvergenceBridge[]} */ (v.triggeredBridgeIds.map(getBridgeById).filter(Boolean)).map((br) => `
           <div class="bridge-card active" style="cursor:default;">
             <div class="bridge-id">${esc(br.id)} &middot; Shared Control</div>
             <h3>${esc(br.name)}</h3>
@@ -2715,7 +2939,7 @@
       : '<p class="empty-msg">No shared controls triggered for this use case.</p>';
 
     const krisHtml = v.triggeredKriIds.length
-      ? state.data.new_kris.filter((k) => v.triggeredKriIds.includes(k.id)).map((k) => `
+      ? mrmData.new_kris.filter((k) => v.triggeredKriIds.includes(k.id)).map((k) => `
           <tr>
             <td class="mono"><strong>${esc(k.id)}</strong></td>
             <td>${esc(k.indicator)}</td>
@@ -2726,7 +2950,7 @@
         `).join('')
       : '<tr><td colspan="5" class="text-muted">No new v2.0 KRIs triggered.</td></tr>';
 
-    const testsSource = state.data.new_validation_tests.filter((t) => {
+    const testsSource = mrmData.new_validation_tests.filter((t) => {
       if (v.triggeredTestTypes === 'none') return false;
       if (v.triggeredTestTypes === 'both') return true;
       if (v.triggeredTestTypes === 'genai') return t.model.includes('GenAI');
@@ -2761,6 +2985,7 @@
         </div>
       `;
 
+    /** @param {string} id @param {boolean} def @returns {string} */
     const supportOpen = (id, def) => (isDetailsOpen(id, def) ? 'open' : '');
 
     const allFourUndetermined = (
@@ -2947,6 +3172,7 @@
 
   function render() {
     const rootEl = document.getElementById('assessor-view');
+    if (!rootEl) return;
     const snap = captureFocusSnapshot(rootEl);
     rootEl.innerHTML = renderChatCard() + renderConfirmationCard() + renderReport();
     bindEvents(rootEl);
@@ -2955,7 +3181,7 @@
 
   function submitChatInput() {
     const inputEl = document.getElementById('chat-input');
-    const txt = (inputEl ? inputEl.value : '').trim();
+    const txt = (inputEl instanceof HTMLTextAreaElement ? inputEl.value : '').trim();
     if (!txt || state.loading) return;
     if (isLiveBackend()) {
       sendToLlm(txt);
@@ -2965,6 +3191,7 @@
     }
   }
 
+  /** @param {Element} rootEl */
   function bindEvents(rootEl) {
     const toggleConn = rootEl.querySelector('#btn-toggle-conn');
     if (toggleConn) toggleConn.addEventListener('click', () => { state.connOpen = !state.connOpen; render(); });
@@ -2972,9 +3199,10 @@
     const closeConn = rootEl.querySelector('#btn-close-conn');
     if (closeConn) closeConn.addEventListener('click', () => { state.connOpen = false; render(); });
 
-    rootEl.querySelectorAll('[data-backend]').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        const chosen = inp.value;
+    rootEl.querySelectorAll('[data-backend]').forEach((el) => {
+      el.addEventListener('change', () => {
+        const inp = /** @type {HTMLInputElement} */ (el);
+        const chosen = /** @type {BackendId} */ (inp.value);
         state.selectedBackend = chosen;
         state.error = '';
         state.errorDetail = '';
@@ -2995,7 +3223,7 @@
     if (apiModel) {
       apiModel.addEventListener('input', (e) => {
         if (state.selectedBackend === 'gemini_api' || state.selectedBackend === 'openai_api') {
-          state.apiModels[state.selectedBackend] = e.target.value;
+          state.apiModels[state.selectedBackend] = /** @type {HTMLInputElement} */ (e.target).value;
         }
       });
     }
@@ -3005,7 +3233,7 @@
       apiKey.addEventListener('input', (e) => {
         const provider = state.selectedBackend;
         if (provider === 'gemini_api' || provider === 'openai_api') {
-          state.apiKeys[provider] = e.target.value;
+          state.apiKeys[provider] = /** @type {HTMLInputElement} */ (e.target).value;
           try { sessionStorage.setItem(getKeyStorageName(provider), state.apiKeys[provider]); } catch (_err) {}
         }
       });
@@ -3024,10 +3252,12 @@
     const chatInput = rootEl.querySelector('#chat-input');
     if (chatInput) {
       chatInput.addEventListener('input', (e) => {
-        if (state.messages.length === 0) state.draftInput = e.target.value;
-        else state.replyInput = e.target.value;
+        const val = /** @type {HTMLTextAreaElement} */ (e.target).value;
+        if (state.messages.length === 0) state.draftInput = val;
+        else state.replyInput = val;
       });
-      chatInput.addEventListener('keydown', (e) => {
+      chatInput.addEventListener('keydown', (ev) => {
+        const e = /** @type {KeyboardEvent} */ (ev);
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
           e.preventDefault();
           submitChatInput();
@@ -3040,7 +3270,7 @@
 
     rootEl.querySelectorAll('[data-append-reply]').forEach((chip) => {
       chip.addEventListener('click', () => {
-        const piece = chip.getAttribute('data-append-reply');
+        const piece = chip.getAttribute('data-append-reply') || '';
         const cur = (state.replyInput || '').trim();
         state.replyInput = cur ? `${cur}; ${piece}` : piece;
         render();
@@ -3049,9 +3279,11 @@
       });
     });
 
-    rootEl.querySelectorAll('[data-fallback-q]').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        state.fallbackSelections[inp.getAttribute('data-fallback-q')] = inp.value;
+    rootEl.querySelectorAll('[data-fallback-q]').forEach((el) => {
+      el.addEventListener('change', () => {
+        const inp = /** @type {HTMLInputElement} */ (el);
+        const qid = inp.getAttribute('data-fallback-q');
+        if (qid) state.fallbackSelections[qid] = inp.value;
         render();
       });
     });
@@ -3114,14 +3346,16 @@
           if (firstMissingCard) {
             firstMissingCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
             const firstRadio = firstMissingCard.querySelector('input[type="radio"]');
-            if (firstRadio) firstRadio.focus({ preventScroll: true });
+            if (firstRadio instanceof HTMLInputElement) firstRadio.focus({ preventScroll: true });
           }
           return;
         }
         state.fallbackAttempted = false;
         state.error = '';
         state.errorDetail = '';
+        /** @type {FollowUpConflict[]} */
         let allConflicts = [];
+        /** @type {GateProvenanceMap} */
         const nextProv = { ...state.gateProvenance };
         state.fallbackQuestions.forEach((q) => {
           const picked = q.options.find((o) => o.id === state.fallbackSelections[q.id]);
@@ -3135,7 +3369,8 @@
             if (k === 'addFlags' || k === 'gate_9_clear_pii') {
               nextProv.gate_9_data_dynamic = 'confirmed';
             } else if (!conflictedIds.has(k)) {
-              nextProv[k] = isGateUnset(val) ? 'unset' : 'confirmed';
+              const gid = /** @type {GateId} */ (k);
+              nextProv[gid] = isGateUnset(val) ? 'unset' : 'confirmed';
             }
           });
         });
@@ -3182,45 +3417,68 @@
       toggleGatesBtn.addEventListener('click', () => { state.gatesExpanded = !state.gatesExpanded; render(); });
     }
 
-    rootEl.querySelectorAll('[data-gate-single]').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        const gid = inp.getAttribute('data-gate-single');
-        state.answers[gid] = inp.value;
+    rootEl.querySelectorAll('[data-gate-single]').forEach((el) => {
+      el.addEventListener('change', () => {
+        const inp = /** @type {HTMLInputElement} */ (el);
+        const gid = /** @type {GateId | null} */ (inp.getAttribute('data-gate-single'));
+        if (!gid) return;
+        /** @type {Record<string, any>} */ (state.answers)[gid] = inp.value;
         state.gateProvenance[gid] = 'overridden';
         render();
       });
     });
 
-    rootEl.querySelectorAll('[data-gate-multi]').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        const gid = inp.getAttribute('data-gate-multi');
-        const arr = Array.isArray(state.answers[gid]) ? state.answers[gid].slice() : [];
-        if (inp.checked && !arr.includes(inp.value)) arr.push(inp.value);
+    rootEl.querySelectorAll('[data-gate-multi]').forEach((el) => {
+      el.addEventListener('change', () => {
+        const inp = /** @type {HTMLInputElement} */ (el);
+        const gid = /** @type {GateId | null} */ (inp.getAttribute('data-gate-multi'));
+        if (!gid) return;
+        const val = /** @type {GateDataFlag} */ (inp.value);
+        const current = state.answers[gid];
+        /** @type {GateDataFlag[]} */
+        const arr = Array.isArray(current) ? current.slice() : [];
+        if (inp.checked && !arr.includes(val)) arr.push(val);
         if (!inp.checked) {
-          const idx = arr.indexOf(inp.value);
+          const idx = arr.indexOf(val);
           if (idx >= 0) arr.splice(idx, 1);
         }
-        state.answers[gid] = arr;
+        /** @type {Record<string, any>} */ (state.answers)[gid] = arr;
         state.gateProvenance[gid] = 'overridden';
         render();
       });
     });
 
     rootEl.querySelectorAll('[data-check-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => { state.checklistFilter = btn.getAttribute('data-check-filter'); render(); });
+      btn.addEventListener('click', () => {
+        const filter = /** @type {AssessorState['checklistFilter'] | null} */ (btn.getAttribute('data-check-filter'));
+        if (filter) state.checklistFilter = filter;
+        render();
+      });
     });
 
-    rootEl.querySelectorAll('[data-check-req]').forEach((chk) => {
-      chk.addEventListener('change', () => { state.checkedReqs[chk.getAttribute('data-check-req')] = chk.checked; render(); });
+    rootEl.querySelectorAll('[data-check-req]').forEach((el) => {
+      el.addEventListener('change', () => {
+        const chk = /** @type {HTMLInputElement} */ (el);
+        const reqId = chk.getAttribute('data-check-req');
+        if (reqId) state.checkedReqs[reqId] = chk.checked;
+        render();
+      });
     });
 
     rootEl.querySelectorAll('[data-open-req]').forEach((btn) => {
-      btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openReqDrawer(btn.getAttribute('data-open-req')); });
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const reqId = btn.getAttribute('data-open-req');
+        if (reqId) openReqDrawer(reqId);
+      });
     });
 
-    rootEl.querySelectorAll('details[data-details-id]').forEach((det) => {
-      det.addEventListener('toggle', () => {
-        state.openDetails[det.getAttribute('data-details-id')] = det.open;
+    rootEl.querySelectorAll('details[data-details-id]').forEach((el) => {
+      el.addEventListener('toggle', () => {
+        const det = /** @type {HTMLDetailsElement} */ (el);
+        const did = det.getAttribute('data-details-id');
+        if (did) state.openDetails[did] = det.open;
       });
     });
 
@@ -3234,15 +3492,16 @@
     }
   }
 
+  /** @type {PrePrintDetailsEntry[] | null} */
   let prePrintDetailsSnapshot = null;
 
   function expandReportForPrint() {
     const reportEl = document.getElementById('step-3-report');
     if (!reportEl) return;
     if (!prePrintDetailsSnapshot) {
-      prePrintDetailsSnapshot = Array.from(reportEl.querySelectorAll('details')).map((d) => ({ el: d, open: d.open }));
+      prePrintDetailsSnapshot = /** @type {HTMLDetailsElement[]} */ (Array.from(reportEl.querySelectorAll('details'))).map((d) => ({ el: d, open: d.open }));
     }
-    reportEl.querySelectorAll('details').forEach((d) => { d.open = true; });
+    reportEl.querySelectorAll('details').forEach((d) => { /** @type {HTMLDetailsElement} */ (d).open = true; });
   }
 
   function restoreReportAfterPrint() {
@@ -3274,11 +3533,12 @@
     }
   }
 
+  /** @returns {Promise<MrmDiffData>} */
   async function loadData() {
     if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
       try {
         const res = await fetch('data/mrm_v1_to_v2_diff.json', { cache: 'no-store' });
-        if (res.ok) return await res.json();
+        if (res.ok) return /** @type {MrmDiffData} */ (await res.json());
       } catch (_err) {}
     }
     if (window.MRM_DIFF_DATA) return window.MRM_DIFF_DATA;
@@ -3294,19 +3554,25 @@
       state.data = await loadData();
       initEmptyAnswers();
       await detectProxy();
-      document.getElementById('drawer-close').addEventListener('click', closeDrawer);
-      document.getElementById('drawer-backdrop').addEventListener('click', closeDrawer);
+      const drawerClose = document.getElementById('drawer-close');
+      const drawerBackdrop = document.getElementById('drawer-backdrop');
+      if (drawerClose) drawerClose.addEventListener('click', closeDrawer);
+      if (drawerBackdrop) drawerBackdrop.addEventListener('click', closeDrawer);
       document.addEventListener('keydown', handleDrawerKeydown);
       window.addEventListener('beforeprint', expandReportForPrint);
       window.addEventListener('afterprint', restoreReportAfterPrint);
       render();
     } catch (err) {
-      document.getElementById('assessor-view').innerHTML = `
+      const view = document.getElementById('assessor-view');
+      const msg = err instanceof Error ? err.message : String(err);
+      if (view) {
+        view.innerHTML = `
         <div class="card-panel" style="border-color:#FCA5A5;background:#FEF2F2;color:#991B1B;">
           <h3>Failed to load assessor data</h3>
-          <p>${esc(err.message)}</p>
+          <p>${esc(msg)}</p>
         </div>
       `;
+      }
     }
   }
 

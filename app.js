@@ -1,6 +1,8 @@
+// @ts-check
 (function () {
   'use strict';
 
+  /** @type {RiskDimensionSpec[]} */
   const RISK_DIMENSIONS = [
     { key: 'validation_outcome', label: '1. Validation outcome', group: 'v1' },
     { key: 'open_findings', label: '2. Open findings', group: 'v1' },
@@ -11,21 +13,26 @@
     { key: 'ict_dora', label: '7. ICT & third-party resilience (DORA)', group: 'dora' }
   ];
 
+  /** @type {Record<ControlRating, number>} */
   const CONTROL_RANK = { Strong: 0, Adequate: 1, Weak: 2 };
+  /** @type {Record<ResidualRiskLevel, number>} */
   const RISK_RANK = { Low: 0, Medium: 1, High: 2, 'Very High': 3 };
 
+  /** @type {Record<ModelTier, Record<ControlRating, ResidualRiskLevel>>} */
   const RISK_MATRIX = {
     'Tier 1': { Strong: 'Medium', Adequate: 'High', Weak: 'Very High' }, // High inherent
     'Tier 2': { Strong: 'Low', Adequate: 'Medium', Weak: 'High' },       // Medium inherent
     'Tier 3': { Strong: 'Low', Adequate: 'Low', Weak: 'Medium' }         // Low inherent
   };
 
+  /** @type {Record<ModelTier, string>} */
   const INHERENT_LABEL = {
     'Tier 1': 'High',
     'Tier 2': 'Medium',
     'Tier 3': 'Low'
   };
 
+  /** @type {ExplorerState} */
   const state = {
     data: null,
     showBaseline: true,
@@ -47,6 +54,16 @@
     calcReasons: {}
   };
 
+  /** @returns {MrmDiffData} */
+  function requireData() {
+    if (!state.data) throw new Error('MRM diff data not loaded yet.');
+    return state.data;
+  }
+
+  /**
+   * @param {unknown} val
+   * @returns {string}
+   */
   function esc(val) {
     if (val === null || val === undefined) return '';
     return String(val)
@@ -57,7 +74,12 @@
       .replace(/'/g, '&#39;');
   }
 
+  /**
+   * @param {string} tag
+   * @returns {string}
+   */
   function formatDiffTag(tag) {
+    /** @type {Record<string, string>} */
     const map = {
       REUSED: 'Reused from v1.0',
       EXTENDED: 'Extended in v2.0',
@@ -67,7 +89,12 @@
     return map[tag] || String(tag || '');
   }
 
+  /**
+   * @param {string} id
+   * @returns {string}
+   */
   function formatBridgeLabel(id) {
+    /** @type {Record<string, string>} */
     const map = {
       bridge_1: 'Shared control: cybersecurity (bridge_1)',
       bridge_2: 'Shared control: vendors (bridge_2)',
@@ -76,7 +103,12 @@
     return map[id] || String(id || '');
   }
 
+  /**
+   * @param {string} tag
+   * @returns {string}
+   */
   function tagBadge(tag) {
+    /** @type {Record<string, string>} */
     const map = {
       'REUSED': 'badge-reused',
       'EXTENDED': 'badge-extended',
@@ -86,12 +118,20 @@
     return `<span class="badge ${map[tag] || 'badge-reused'}" title="Code: ${esc(tag)}">${esc(formatDiffTag(tag))}</span>`;
   }
 
+  /**
+   * @param {string} status
+   * @returns {string}
+   */
   function statusBadge(status) {
     if (status === 'MAJOR UPDATE') return '<span class="badge badge-major">MAJOR UPDATE</span>';
     if (status === 'EXTENDED') return '<span class="badge badge-extended">EXTENDED</span>';
     return '<span class="badge badge-unchanged">UNCHANGED</span>';
   }
 
+  /**
+   * @param {string} layer
+   * @returns {string}
+   */
   function layerBadge(layer) {
     if (layer === 'eu_ai_act') return '<span class="badge badge-ai">EU AI Act</span>';
     if (layer === 'dora') return '<span class="badge badge-dora">DORA</span>';
@@ -101,6 +141,10 @@
     return `<span class="badge badge-reused">${esc(layer)}</span>`;
   }
 
+  /**
+   * @param {ResidualRiskLevel} level
+   * @returns {string}
+   */
   function riskClass(level) {
     if (level === 'Very High') return 'risk-veryhigh';
     if (level === 'High') return 'risk-high';
@@ -108,6 +152,10 @@
     return 'risk-low';
   }
 
+  /**
+   * @param {LayerId} layerKey
+   * @returns {boolean}
+   */
   function isLayerVisible(layerKey) {
     if (layerKey === 'eu_ai_act') return state.showAiAct;
     if (layerKey === 'dora') return state.showDora;
@@ -117,7 +165,12 @@
     return true;
   }
 
+  /**
+   * @param {RiskDimensionKey[]} keys
+   * @returns {ControlRating}
+   */
   function weakestRating(keys) {
+    /** @type {ControlRating} */
     let worst = 'Strong';
     keys.forEach((k) => {
       const r = state.calcDims[k] || 'Strong';
@@ -126,12 +179,16 @@
     return worst;
   }
 
+  /**
+   * @param {string} exampleId
+   */
   function applyExamplePreset(exampleId) {
-    const ex = state.data.worked_examples.find((x) => x.id === exampleId);
+    const ex = requireData().worked_examples.find((x) => x.id === exampleId);
     if (!ex || !ex.residual_risk_preset) return;
-    state.calcTier = ex.residual_risk_preset.tier;
+    const preset = ex.residual_risk_preset;
+    state.calcTier = preset.tier;
     RISK_DIMENSIONS.forEach((d) => {
-      const entry = ex.residual_risk_preset.dimensions[d.key];
+      const entry = preset.dimensions[d.key];
       state.calcDims[d.key] = entry ? entry.rating : 'Strong';
       state.calcReasons[d.key] = entry ? entry.reason : '';
     });
@@ -144,14 +201,27 @@
     });
   }
 
+  /**
+   * @param {string} id
+   * @returns {RequirementDelta | null}
+   */
   function getReqById(id) {
-    return state.data.requirements_delta.find((r) => r.id === id) || null;
+    return requireData().requirements_delta.find((r) => r.id === id) || null;
   }
 
+  /**
+   * @param {string} id
+   * @returns {ConvergenceBridge | null}
+   */
   function getBridgeById(id) {
-    return state.data.convergence_bridges.find((b) => b.id === id) || null;
+    return requireData().convergence_bridges.find((b) => b.id === id) || null;
   }
 
+  /**
+   * @param {LifecycleStage} stage
+   * @param {BridgeId | null} bridgeId
+   * @returns {boolean}
+   */
   function stageMatchesBridge(stage, bridgeId) {
     if (!bridgeId) return false;
     const br = getBridgeById(bridgeId);
@@ -169,12 +239,16 @@
     );
   }
 
+  /**
+   * @param {LifecycleStage} stage
+   * @returns {boolean}
+   */
   function stageHasAnyBridge(stage) {
-    return state.data.convergence_bridges.some((b) => stageMatchesBridge(stage, b.id));
+    return requireData().convergence_bridges.some((b) => stageMatchesBridge(stage, b.id));
   }
 
   function renderKpis() {
-    const d = state.data;
+    const d = requireData();
     const touchedChapters = d.full_toc_heatmap.filter((c) => {
       if (c.status === 'UNCHANGED') return false;
       if (state.showAiAct && c.has_ai_act) return true;
@@ -192,7 +266,9 @@
     const visibleTests = d.new_validation_tests.filter((t) => isLayerVisible(t.layer));
     const activeBridges = state.showAiAct && state.showDora ? d.convergence_bridges.length : (state.showAiAct || state.showDora ? d.convergence_bridges.length : 0);
 
-    document.getElementById('kpi-strip').innerHTML = `
+    const kpiStrip = document.getElementById('kpi-strip');
+    if (!kpiStrip) return;
+    kpiStrip.innerHTML = `
       <div class="kpi-card">
         <div class="kpi-label">Lifecycle Stages</div>
         <div class="kpi-value">${d.lifecycle_stages.length}</div>
@@ -223,6 +299,7 @@
 
   function renderBridgeBanner() {
     const banner = document.getElementById('active-bridge-banner');
+    if (!banner) return;
     if (!state.activeBridgeId) {
       banner.classList.add('hidden');
       return;
@@ -240,14 +317,17 @@
       </div>
       <button type="button" id="clear-bridge-btn">Clear highlight</button>
     `;
-    banner.querySelector('#clear-bridge-btn').addEventListener('click', () => {
-      state.activeBridgeId = null;
-      renderAll();
-    });
+    const clearBtn = banner.querySelector('#clear-bridge-btn');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        state.activeBridgeId = null;
+        renderAll();
+      });
+    }
   }
 
   function renderLifecycleTab() {
-    const d = state.data;
+    const d = requireData();
     const stagesHtml = d.lifecycle_stages.map((st) => {
       const hasBr = stageHasAnyBridge(st);
       const matchesActiveBr = state.activeBridgeId ? stageMatchesBridge(st, state.activeBridgeId) : false;
@@ -342,7 +422,7 @@
   }
 
   function renderChaptersTab() {
-    const d = state.data;
+    const d = requireData();
     const groups = ['Part I: Framework', 'Part II: Lifecycle', 'Part III: Oversight', 'Part IV: Specific Models', 'Appendices'];
 
     const heatmapGroups = groups.map((grp) => {
@@ -450,8 +530,10 @@
   }
 
   function renderOperationalTab() {
-    const d = state.data;
+    const d = requireData();
+    /** @type {RiskDimensionKey[]} */
     const v1Keys = ['validation_outcome', 'open_findings', 'monitoring', 'data_quality', 'use_and_overrides'];
+    /** @type {RiskDimensionKey[]} */
     const v2Keys = RISK_DIMENSIONS.map((x) => x.key);
 
     const v1Ctrl = weakestRating(v1Keys);
@@ -492,8 +574,11 @@
       `;
     }).join('');
 
+    /** @type {ControlRating[]} */
     const matrixCols = ['Strong', 'Adequate', 'Weak'];
-    const matrixRows = ['Tier 1', 'Tier 2', 'Tier 3'].map((tier) => {
+    /** @type {ModelTier[]} */
+    const matrixTiers = ['Tier 1', 'Tier 2', 'Tier 3'];
+    const matrixRows = matrixTiers.map((tier) => {
       const cells = matrixCols.map((ctrl) => {
         const res = RISK_MATRIX[tier][ctrl];
         const hi = (tier === state.calcTier && ctrl === v2Ctrl) ? 'cell-highlight' : '';
@@ -547,7 +632,7 @@
           </div>
           <div class="tier-row">
             <span class="controls-label">Model Tier (Inherent Risk):</span>
-            ${['Tier 1', 'Tier 2', 'Tier 3'].map((t) => `
+            ${matrixTiers.map((t) => `
               <button type="button" class="filter-btn ${state.calcTier === t ? 'active' : ''}" data-calc-tier="${t}">
                 ${t} (${INHERENT_LABEL[t]})
               </button>
@@ -628,12 +713,14 @@
   }
 
   function renderExamplesTab() {
-    const d = state.data;
+    const d = requireData();
+    /** @param {string} id */
     const findEx = (id) => d.worked_examples.find((x) => x.id === id);
     const g6 = findEx('G.6');
     const g7 = findEx('G.7');
     const g8 = findEx('G.8');
     const active = findEx(state.activeExampleId) || g6;
+    if (!g6 || !g7 || !g8 || !active) return '<p class="empty-msg">Worked examples unavailable.</p>';
 
     const metricsEntries = Object.entries(active.key_numbers || {}).map(([k, v]) => {
       const formatted = k
@@ -735,7 +822,7 @@
 
   function getFilteredRequirements() {
     const q = state.regSearch.trim().toLowerCase();
-    return state.data.requirements_delta.filter((r) => {
+    return requireData().requirements_delta.filter((r) => {
       if (r.layer === 'eu_ai_act' && !state.showAiAct) return false;
       if (r.layer === 'dora' && !state.showDora) return false;
       if (state.regLayerFilter !== 'ALL' && r.layer !== state.regLayerFilter) return false;
@@ -754,6 +841,7 @@
   function exportFilteredCsv() {
     const rows = getFilteredRequirements();
     const header = ['ID', 'Layer', 'Requirement', 'Type', 'Models', 'Inst.', 'Source', 'Target v1.0 Section', 'Diff Tag', 'Bridge'];
+    /** @param {unknown} v */
     const csvEsc = (v) => `"${String(v === null || v === undefined ? '' : v).replace(/"/g, '""')}"`;
     const lines = [header.map(csvEsc).join(',')];
     rows.forEach((r) => {
@@ -790,7 +878,7 @@
       <div class="section-header">
         <div>
           <h2>Delta Requirements Register (SKL-05, AIR-01&ndash;26 &amp; DOR-01&ndash;10)</h2>
-          <p>Showing <strong>${rows.length}</strong> of ${state.data.requirements_delta.length} rows matching active layers and filters.</p>
+          <p>Showing <strong>${rows.length}</strong> of ${requireData().requirements_delta.length} rows matching active layers and filters.</p>
         </div>
       </div>
 
@@ -831,11 +919,11 @@
           <tbody>${rowsHtml || '<tr><td colspan="9" class="text-muted">No requirements match current filters.</td></tr>'}</tbody>
         </table>
       </div>
-      ${Array.isArray(state.data.open_legal_points) && state.data.open_legal_points.length ? `
+      ${Array.isArray(requireData().open_legal_points) && /** @type {OpenLegalPoint[]} */ (requireData().open_legal_points).length ? `
         <details class="support-details open-legal-wrap">
-          <summary>Open legal points (${state.data.open_legal_points.length}) — require Legal / DPO confirmation</summary>
+          <summary>Open legal points (${/** @type {OpenLegalPoint[]} */ (requireData().open_legal_points).length}) — require Legal / DPO confirmation</summary>
           <div class="support-body open-legal-list">
-            ${state.data.open_legal_points.map((pt) => `
+            ${/** @type {OpenLegalPoint[]} */ (requireData().open_legal_points).map((pt) => `
               <div class="open-legal-item">
                 <div class="open-legal-head">
                   <strong>${esc(pt.topic)}</strong>
@@ -851,8 +939,10 @@
     `;
   }
 
+  /** @type {Element | null} */
   let lastDrawerTrigger = null;
 
+  /** @param {string} msg */
   function announceStatus(msg) {
     const el = document.getElementById('status-announcer');
     if (!el) return;
@@ -860,20 +950,26 @@
     setTimeout(() => { el.textContent = String(msg || ''); }, 10);
   }
 
+  /**
+   * @param {Element} container
+   * @returns {HTMLElement[]}
+   */
   function getFocusableIn(container) {
-    return Array.from(container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'))
+    return /** @type {HTMLElement[]} */ (Array.from(container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')))
       .filter((el) => el.offsetParent !== null || el === document.activeElement);
   }
 
+  /** @param {boolean} isInert */
   function setBackgroundInert(isInert) {
     document.querySelectorAll('header, .sticky-controls, .layer-bar, .sticky-tabs, main, footer').forEach((el) => {
-      el.inert = isInert;
+      /** @type {HTMLElement} */ (el).inert = isInert;
       if (isInert) el.setAttribute('aria-hidden', 'true');
       else el.removeAttribute('aria-hidden');
     });
     document.body.classList.toggle('drawer-open', isInert);
   }
 
+  /** @param {KeyboardEvent} e */
   function handleDrawerKeydown(e) {
     const drawer = document.getElementById('inspector-drawer');
     if (!drawer || drawer.classList.contains('hidden')) return;
@@ -896,74 +992,101 @@
     }
   }
 
+  /**
+   * @param {Element | null} rootEl
+   * @returns {FocusSnapshot}
+   */
   function captureFocusSnapshot(rootEl) {
     const active = document.activeElement;
+    /** @type {FocusSnapshot} */
     const snap = { scrollX: window.scrollX, scrollY: window.scrollY, selector: null, selStart: null, selEnd: null };
     if (!active || !rootEl || !rootEl.contains(active)) return snap;
     if (active.id) {
-      snap.selector = `#${CSS.escape ? CSS.escape(active.id) : active.id}`;
+      snap.selector = `#${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(active.id) : active.id}`;
     } else {
       for (const attr of ['data-open-req', 'data-open-chapter', 'data-open-stage', 'data-select-bridge', 'data-ch-status', 'data-preset', 'data-calc-tier', 'data-select-example', 'data-jump-calc']) {
         if (active.hasAttribute(attr)) {
-          const val = active.getAttribute(attr);
+          const val = active.getAttribute(attr) || '';
           snap.selector = `[${attr}="${val.replace(/"/g, '\\"')}"]`;
           break;
         }
       }
       if (!snap.selector && active.hasAttribute('data-dim-key')) {
-        snap.selector = `[data-dim-key="${active.getAttribute('data-dim-key')}"][data-dim-val="${active.getAttribute('data-dim-val')}"]`;
+        snap.selector = `[data-dim-key="${active.getAttribute('data-dim-key') || ''}"][data-dim-val="${active.getAttribute('data-dim-val') || ''}"]`;
       }
     }
-    if (typeof active.selectionStart === 'number') {
-      snap.selStart = active.selectionStart;
-      snap.selEnd = active.selectionEnd;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+      if (typeof active.selectionStart === 'number') {
+        snap.selStart = active.selectionStart;
+        snap.selEnd = active.selectionEnd;
+      }
     }
     return snap;
   }
 
+  /**
+   * @param {Element | null} rootEl
+   * @param {FocusSnapshot | null} snap
+   */
   function restoreFocusSnapshot(rootEl, snap) {
     if (!snap) return;
     window.scrollTo(snap.scrollX, snap.scrollY);
     if (!snap.selector || !rootEl) return;
+    /** @type {HTMLElement | null} */
     let target = null;
-    try { target = rootEl.querySelector(snap.selector); } catch (_err) { target = null; }
+    try { target = /** @type {HTMLElement | null} */ (rootEl.querySelector(snap.selector)); } catch (_err) { target = null; }
     if (!target) return;
     target.focus({ preventScroll: true });
-    if (snap.selStart !== null && typeof target.setSelectionRange === 'function') {
+    if (snap.selStart !== null && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
       try { target.setSelectionRange(snap.selStart, snap.selEnd); } catch (_err) {}
     }
   }
 
+  /**
+   * @param {string} eyebrow
+   * @param {string} title
+   * @param {string} bodyHtml
+   */
   function openDrawer(eyebrow, title, bodyHtml) {
     const drawer = document.getElementById('inspector-drawer');
+    const eyebrowEl = document.getElementById('drawer-eyebrow');
+    const titleEl = document.getElementById('drawer-title');
+    const bodyEl = document.getElementById('drawer-body');
+    const backdrop = document.getElementById('drawer-backdrop');
+    if (!drawer || !eyebrowEl || !titleEl || !bodyEl || !backdrop) return;
     if (drawer.classList.contains('hidden')) {
       lastDrawerTrigger = document.activeElement;
     }
-    document.getElementById('drawer-eyebrow').textContent = eyebrow;
-    document.getElementById('drawer-title').textContent = title;
-    document.getElementById('drawer-body').innerHTML = bodyHtml;
-    document.getElementById('drawer-backdrop').classList.remove('hidden');
+    eyebrowEl.textContent = eyebrow;
+    titleEl.textContent = title;
+    bodyEl.innerHTML = bodyHtml;
+    backdrop.classList.remove('hidden');
     drawer.classList.remove('hidden');
     setBackgroundInert(true);
-    bindDynamicEvents(document.getElementById('drawer-body'));
+    bindDynamicEvents(bodyEl);
     const closeBtn = document.getElementById('drawer-close');
     if (closeBtn) closeBtn.focus();
   }
 
   function closeDrawer() {
     const drawer = document.getElementById('inspector-drawer');
-    if (drawer.classList.contains('hidden')) return;
-    document.getElementById('drawer-backdrop').classList.add('hidden');
+    const backdrop = document.getElementById('drawer-backdrop');
+    if (!drawer || !backdrop || drawer.classList.contains('hidden')) return;
+    backdrop.classList.add('hidden');
     drawer.classList.add('hidden');
     setBackgroundInert(false);
-    if (lastDrawerTrigger && lastDrawerTrigger.isConnected && typeof lastDrawerTrigger.focus === 'function') {
+    if (lastDrawerTrigger instanceof HTMLElement && lastDrawerTrigger.isConnected) {
       lastDrawerTrigger.focus({ preventScroll: true });
     }
     lastDrawerTrigger = null;
   }
 
+  /**
+   * @param {string[]} reqIds
+   * @returns {string}
+   */
   function renderReqMiniList(reqIds) {
-    const items = reqIds.map(getReqById).filter(Boolean);
+    const items = /** @type {RequirementDelta[]} */ (reqIds.map(getReqById).filter(Boolean));
     if (!items.length) return '<p class="empty-msg">No linked delta requirement IDs.</p>';
     return items.map((r) => `
       <div class="drawer-req-item">
@@ -980,10 +1103,13 @@
     `).join('');
   }
 
+  /** @param {string} stageId */
   function openStageDrawer(stageId) {
-    const st = state.data.lifecycle_stages.find((x) => x.id === stageId);
+    const st = requireData().lifecycle_stages.find((x) => x.id === stageId);
     if (!st) return;
+    /** @type {string[]} */
     const reqIds = [];
+    /** @param {string[]} arr */
     const extract = (arr) => arr.forEach((line) => {
       const matches = line.match(/\b(SKL-05|AIR-\d{2}|DOR-\d{2})\b/g);
       if (matches) matches.forEach((m) => { if (!reqIds.includes(m)) reqIds.push(m); });
@@ -1018,19 +1144,20 @@
     openDrawer(`Stage ${st.order} of 7 · v1.0 §6.1.1`, st.name, html);
   }
 
+  /** @param {string} chapterId */
   function openChapterDrawer(chapterId) {
-    const toc = state.data.full_toc_heatmap.find((x) => x.id === chapterId);
-    const det = state.data.chapter_redlines.find((x) => x.chapter_id === chapterId);
+    const toc = requireData().full_toc_heatmap.find((x) => x.id === chapterId);
+    const det = requireData().chapter_redlines.find((x) => x.chapter_id === chapterId);
     if (!toc && !det) return;
-    const title = toc ? toc.title : det.title;
-    const status = toc ? toc.status : det.status;
+    const title = toc ? toc.title : /** @type {ChapterRedline} */ (det).title;
+    const status = toc ? toc.status : /** @type {ChapterRedline} */ (det).status;
 
     const html = `
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         ${statusBadge(status)}
         ${toc ? `<span class="badge badge-reused">${esc(toc.group)}</span>` : ''}
       </div>
-      ${det ? `<div class="layer-block layer-block-l0"><div class="layer-block-title"><span>v1.0 Anchor</span></div><p class="mono">${esc(det.v1_anchor)}</p></div>` : `<div class="layer-block layer-block-l0"><p>${esc(toc.note)}</p></div>`}
+      ${det ? `<div class="layer-block layer-block-l0"><div class="layer-block-title"><span>v1.0 Anchor</span></div><p class="mono">${esc(det.v1_anchor)}</p></div>` : `<div class="layer-block layer-block-l0"><p>${esc(/** @type {TocHeatmapItem} */ (toc).note)}</p></div>`}
       ${det && det.ai_act_changes.length ? `<div class="layer-block layer-block-l1"><div class="layer-block-title"><span>EU AI Act Redline</span></div><ul>${det.ai_act_changes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       ${det && det.dora_changes.length ? `<div class="layer-block layer-block-l2"><div class="layer-block-title"><span>DORA Redline</span></div><ul>${det.dora_changes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       ${det ? `<div><h4 class="drawer-section-title">Linked Requirements (${det.req_ids.length})</h4>${renderReqMiniList(det.req_ids)}</div>` : ''}
@@ -1038,6 +1165,7 @@
     openDrawer(`Policy Reference · ${chapterId}`, title, html);
   }
 
+  /** @param {string} reqId */
   function openReqDrawer(reqId) {
     const r = getReqById(reqId);
     if (!r) return;
@@ -1064,6 +1192,7 @@
     openDrawer(`Requirement · ${r.id}`, `${r.id} (${r.type})`, html);
   }
 
+  /** @param {string} bridgeId */
   function openBridgeDrawer(bridgeId) {
     const br = getBridgeById(bridgeId);
     if (!br) return;
@@ -1089,57 +1218,67 @@
     openDrawer(`Convergence Bridge · ${br.id}`, br.name, html);
   }
 
+  /** @param {Element} root */
   function bindDynamicEvents(root) {
     root.querySelectorAll('[data-open-chapter]').forEach((el) => {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        openChapterDrawer(el.getAttribute('data-open-chapter'));
+        const id = el.getAttribute('data-open-chapter');
+        if (id) openChapterDrawer(id);
       });
     });
 
     root.querySelectorAll('[data-open-req]').forEach((el) => {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        openReqDrawer(el.getAttribute('data-open-req'));
+        const id = el.getAttribute('data-open-req');
+        if (id) openReqDrawer(id);
       });
     });
 
     root.querySelectorAll('[data-open-stage]').forEach((el) => {
-      const open = () => openStageDrawer(el.getAttribute('data-open-stage'));
+      const open = () => {
+        const id = el.getAttribute('data-open-stage');
+        if (id) openStageDrawer(id);
+      };
       el.addEventListener('click', open);
-      el.addEventListener('keydown', (e) => {
+      el.addEventListener('keydown', (ev) => {
+        const e = /** @type {KeyboardEvent} */ (ev);
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
       });
     });
 
     root.querySelectorAll('[data-select-bridge]').forEach((el) => {
       const act = () => {
-        const bid = el.getAttribute('data-select-bridge');
+        const bid = /** @type {BridgeId | null} */ (el.getAttribute('data-select-bridge'));
         state.activeBridgeId = (state.activeBridgeId === bid) ? null : bid;
         renderAll();
         if (state.activeBridgeId) openBridgeDrawer(state.activeBridgeId);
       };
       el.addEventListener('click', act);
-      el.addEventListener('keydown', (e) => {
+      el.addEventListener('keydown', (ev) => {
+        const e = /** @type {KeyboardEvent} */ (ev);
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); }
       });
     });
 
     root.querySelectorAll('[data-ch-status]').forEach((el) => {
       el.addEventListener('click', () => {
-        state.chapterStatusFilter = el.getAttribute('data-ch-status');
+        const st = /** @type {ExplorerState['chapterStatusFilter'] | null} */ (el.getAttribute('data-ch-status'));
+        if (st) state.chapterStatusFilter = st;
         renderView();
       });
     });
 
     const chSearch = root.querySelector('#ch-search');
-    if (chSearch) {
+    if (chSearch instanceof HTMLInputElement) {
       chSearch.addEventListener('input', (e) => {
-        const pos = e.target.selectionStart;
-        state.chapterSearch = e.target.value;
+        const inp = /** @type {HTMLInputElement} */ (e.target);
+        const pos = inp.selectionStart;
+        state.chapterSearch = inp.value;
         renderView();
         const next = document.getElementById('ch-search');
-        if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+        if (next instanceof HTMLInputElement) { next.focus(); next.setSelectionRange(pos, pos); }
       });
     }
 
@@ -1147,65 +1286,91 @@
       el.addEventListener('click', () => {
         const p = el.getAttribute('data-preset');
         if (p === 'RESET') resetAllStrong();
-        else applyExamplePreset(p);
+        else if (p) applyExamplePreset(p);
         renderView();
       });
     });
 
     root.querySelectorAll('[data-calc-tier]').forEach((el) => {
       el.addEventListener('click', () => {
-        state.calcTier = el.getAttribute('data-calc-tier');
+        const t = /** @type {ModelTier | null} */ (el.getAttribute('data-calc-tier'));
+        if (t) state.calcTier = t;
         renderView();
       });
     });
 
     root.querySelectorAll('[data-dim-key]').forEach((el) => {
       el.addEventListener('click', () => {
-        const k = el.getAttribute('data-dim-key');
-        const v = el.getAttribute('data-dim-val');
-        state.calcDims[k] = v;
-        state.calcReasons[k] = `Manually set to ${v}.`;
+        const k = /** @type {RiskDimensionKey | null} */ (el.getAttribute('data-dim-key'));
+        const v = /** @type {ControlRating | null} */ (el.getAttribute('data-dim-val'));
+        if (k && v) {
+          state.calcDims[k] = v;
+          state.calcReasons[k] = `Manually set to ${v}.`;
+        }
         renderView();
       });
     });
 
     root.querySelectorAll('[data-select-example]').forEach((el) => {
       el.addEventListener('click', () => {
-        state.activeExampleId = el.getAttribute('data-select-example');
+        const id = el.getAttribute('data-select-example');
+        if (id) state.activeExampleId = id;
         renderView();
       });
     });
 
     root.querySelectorAll('[data-jump-calc]').forEach((el) => {
       el.addEventListener('click', () => {
-        applyExamplePreset(el.getAttribute('data-jump-calc'));
+        const id = el.getAttribute('data-jump-calc');
+        if (id) applyExamplePreset(id);
         state.activeTab = 'operational';
-        syncTabButtons();
+        syncTabButtons(false);
         renderAll();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
     });
 
     const regLayer = root.querySelector('#reg-layer');
-    if (regLayer) regLayer.addEventListener('change', (e) => { state.regLayerFilter = e.target.value; renderView(); });
+    if (regLayer instanceof HTMLSelectElement) {
+      regLayer.addEventListener('change', (e) => {
+        state.regLayerFilter = /** @type {ExplorerState['regLayerFilter']} */ (/** @type {HTMLSelectElement} */ (e.target).value);
+        renderView();
+      });
+    }
 
     const regTag = root.querySelector('#reg-tag');
-    if (regTag) regTag.addEventListener('change', (e) => { state.regTagFilter = e.target.value; renderView(); });
+    if (regTag instanceof HTMLSelectElement) {
+      regTag.addEventListener('change', (e) => {
+        state.regTagFilter = /** @type {ExplorerState['regTagFilter']} */ (/** @type {HTMLSelectElement} */ (e.target).value);
+        renderView();
+      });
+    }
 
     const regType = root.querySelector('#reg-type');
-    if (regType) regType.addEventListener('change', (e) => { state.regTypeFilter = e.target.value; renderView(); });
+    if (regType instanceof HTMLSelectElement) {
+      regType.addEventListener('change', (e) => {
+        state.regTypeFilter = /** @type {ExplorerState['regTypeFilter']} */ (/** @type {HTMLSelectElement} */ (e.target).value);
+        renderView();
+      });
+    }
 
     const regBridge = root.querySelector('#reg-bridge');
-    if (regBridge) regBridge.addEventListener('change', (e) => { state.regBridgeFilter = e.target.value; renderView(); });
+    if (regBridge instanceof HTMLSelectElement) {
+      regBridge.addEventListener('change', (e) => {
+        state.regBridgeFilter = /** @type {ExplorerState['regBridgeFilter']} */ (/** @type {HTMLSelectElement} */ (e.target).value);
+        renderView();
+      });
+    }
 
     const regSearch = root.querySelector('#reg-search');
-    if (regSearch) {
+    if (regSearch instanceof HTMLInputElement) {
       regSearch.addEventListener('input', (e) => {
-        const pos = e.target.selectionStart;
-        state.regSearch = e.target.value;
+        const inp = /** @type {HTMLInputElement} */ (e.target);
+        const pos = inp.selectionStart;
+        state.regSearch = inp.value;
         renderView();
         const next = document.getElementById('reg-search');
-        if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+        if (next instanceof HTMLInputElement) { next.focus(); next.setSelectionRange(pos, pos); }
       });
     }
 
@@ -1213,27 +1378,31 @@
     if (exportBtn) exportBtn.addEventListener('click', exportFilteredCsv);
   }
 
+  /** @param {boolean} [shouldFocus] */
   function syncTabButtons(shouldFocus) {
+    /** @type {HTMLElement | null} */
     let activeBtn = null;
     document.querySelectorAll('.tab-btn').forEach((btn) => {
       const isAct = btn.getAttribute('data-tab') === state.activeTab;
       btn.classList.toggle('active', isAct);
       btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
       btn.setAttribute('tabindex', isAct ? '0' : '-1');
-      if (isAct) activeBtn = btn;
+      if (isAct && btn instanceof HTMLElement) activeBtn = btn;
     });
     const panel = document.getElementById('app-view');
     if (panel) panel.setAttribute('aria-labelledby', `tab-${state.activeTab}`);
-    if (activeBtn) {
-      if (typeof activeBtn.scrollIntoView === 'function') {
-        activeBtn.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
+    const targetBtn = /** @type {HTMLElement | null} */ (activeBtn);
+    if (targetBtn) {
+      if (typeof targetBtn.scrollIntoView === 'function') {
+        targetBtn.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
       }
-      if (shouldFocus) activeBtn.focus({ preventScroll: true });
+      if (shouldFocus) targetBtn.focus({ preventScroll: true });
     }
   }
 
   function renderView() {
     const view = document.getElementById('app-view');
+    if (!view) return;
     const snap = captureFocusSnapshot(view);
     if (state.activeTab === 'lifecycle') view.innerHTML = renderLifecycleTab();
     else if (state.activeTab === 'chapters') view.innerHTML = renderChaptersTab();
@@ -1253,7 +1422,8 @@
   function bindShellEvents() {
     document.querySelectorAll('[data-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const key = btn.getAttribute('data-toggle');
+        const key = /** @type {'showBaseline' | 'showAiAct' | 'showDora' | 'highlightBridges' | null} */ (btn.getAttribute('data-toggle'));
+        if (!key) return;
         state[key] = !state[key];
         btn.classList.toggle('active', state[key]);
         btn.setAttribute('aria-pressed', state[key] ? 'true' : 'false');
@@ -1261,13 +1431,14 @@
       });
     });
 
-    const tabButtons = Array.from(document.querySelectorAll('.tab-btn'));
+    const tabButtons = /** @type {HTMLElement[]} */ (Array.from(document.querySelectorAll('.tab-btn')));
     tabButtons.forEach((btn, idx) => {
       btn.addEventListener('click', () => {
-        state.activeTab = btn.getAttribute('data-tab');
+        const tab = /** @type {ExplorerTab | null} */ (btn.getAttribute('data-tab'));
+        if (tab) state.activeTab = tab;
         syncTabButtons(false);
         renderAll();
-        announceStatus(`Showing ${btn.textContent.replace(/\s+/g, ' ').trim()}`);
+        announceStatus(`Showing ${(btn.textContent || '').replace(/\s+/g, ' ').trim()}`);
       });
       btn.addEventListener('keydown', (e) => {
         let nextIdx = -1;
@@ -1277,24 +1448,28 @@
         else if (e.key === 'End') nextIdx = tabButtons.length - 1;
         if (nextIdx >= 0) {
           e.preventDefault();
-          state.activeTab = tabButtons[nextIdx].getAttribute('data-tab');
+          const tab = /** @type {ExplorerTab | null} */ (tabButtons[nextIdx].getAttribute('data-tab'));
+          if (tab) state.activeTab = tab;
           syncTabButtons(true);
           renderAll();
-          announceStatus(`Showing ${tabButtons[nextIdx].textContent.replace(/\s+/g, ' ').trim()}`);
+          announceStatus(`Showing ${(tabButtons[nextIdx].textContent || '').replace(/\s+/g, ' ').trim()}`);
         }
       });
     });
 
-    document.getElementById('drawer-close').addEventListener('click', closeDrawer);
-    document.getElementById('drawer-backdrop').addEventListener('click', closeDrawer);
+    const drawerClose = document.getElementById('drawer-close');
+    const drawerBackdrop = document.getElementById('drawer-backdrop');
+    if (drawerClose) drawerClose.addEventListener('click', closeDrawer);
+    if (drawerBackdrop) drawerBackdrop.addEventListener('click', closeDrawer);
     document.addEventListener('keydown', handleDrawerKeydown);
   }
 
+  /** @returns {Promise<MrmDiffData>} */
   async function loadData() {
     if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
       try {
         const res = await fetch('data/mrm_v1_to_v2_diff.json', { cache: 'no-store' });
-        if (res.ok) return await res.json();
+        if (res.ok) return /** @type {MrmDiffData} */ (await res.json());
       } catch (_err) {
         // Fallback to window.MRM_DIFF_DATA
       }
@@ -1310,12 +1485,16 @@
       bindShellEvents();
       renderAll();
     } catch (err) {
-      document.getElementById('app-view').innerHTML = `
+      const view = document.getElementById('app-view');
+      const message = err instanceof Error ? err.message : String(err);
+      if (view) {
+        view.innerHTML = `
         <div class="card-panel" style="border-color:#FCA5A5;background:#FEF2F2;color:#991B1B;">
           <h3>Failed to load MRM Diff data</h3>
-          <p>${esc(err.message)}</p>
+          <p>${esc(message)}</p>
         </div>
       `;
+      }
     }
   }
 

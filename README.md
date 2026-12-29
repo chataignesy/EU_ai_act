@@ -78,7 +78,9 @@ Three **Convergence Bridges** ensure one unified control satisfies both overlays
 | [`server.py`](./server.py) | Zero-dependency Python stdlib server & unified LLM proxy supporting **Antigravity CLI (`agy`)**, **Claude Code CLI**, **Gemini API key**, and **OpenAI API key** (no local LLM / Ollama). |
 | [`.env.example`](./.env.example) | Template for optional `.env` API key configuration (`.env` is gitignored). |
 | [`styles.css`](./styles.css) | Clean editorial banking blueprint styling shared by both `index.html` and `assessor.html` (plus `@media print` rules). |
-| [`app.js`](./app.js) | Vanilla JS controller powering layer toggles, Convergence Bridge highlighting, interactive 7-dimension Residual Risk calculator, worked examples, CSV export, and slide-over inspector. |
+| [`app.js`](./app.js) | Vanilla JS controller (`// @ts-check` + JSDoc typed) powering layer toggles, Convergence Bridge highlighting, interactive 7-dimension Residual Risk calculator, worked examples, CSV export, and slide-over inspector. |
+| [`types.d.ts`](./types.d.ts) | Ambient TypeScript definitions for `app.js`, `assessor.js`, and `data/mrm_v1_to_v2_diff.json` (zero runtime footprint; enables strict static type checking and IDE IntelliSense). |
+| [`jsconfig.json`](./jsconfig.json) | Strict `checkJs` configuration (`noEmit: true`) for zero-build static type checking via `tsc`. |
 | [`01_v1_to_v2_policy_redline.md`](./01_v1_to_v2_policy_redline.md) | Chapter-by-chapter impact map (Ch. 1–28 & App. A–K), surgical section-by-section Level 1 policy redlines with exact v1.0 anchors and basis lines, `KRI-14`..`KRI-18`, 6 new Appendix E.2 tests, and the 3 Convergence Bridges. |
 | [`02_delta_requirements_register.md`](./02_delta_requirements_register.md) | Full policy-text companion matching v1.0's `requirements-register.md` schema (effective-date annotations + `SKL-05`, `AIR-01..26`, `DOR-01..10`). Aligned automatically with JSON metadata by `tests/assessor.test.js`. |
 | [`03_worked_examples_ai_dora.md`](./03_worked_examples_ai_dora.md) | The 2×2 Risk Asymmetry Matrix plus three concrete worked examples (`G.6`, `G.7`, `G.8`) written in the numerical style of v1.0 Appendix G (`G.1`–`G.5`). |
@@ -99,6 +101,7 @@ Three **Convergence Bridges** ensure one unified control satisfies both overlays
 No live LLM calls or external packages are required:
 
 ```powershell
+npx --yes -p typescript tsc -p jsconfig.json --noEmit
 node --test tests/assessor.test.js
 python -m unittest discover -s tests -v
 ```
